@@ -1,0 +1,316 @@
+// Cricket league data model.
+//
+// Design notes:
+//  - BallDelivery is an APPEND-ONLY event store. Rows are never updated or
+//    deleted; undo/edit appends a new (sequence, revision) row. Every total,
+//    scorecard, statistic and ranking is derived by replaying these events
+//    through the shared scoring engine. "Over" and "PlayerStatistics" are
+//    therefore derived views, not tables — storing them would create a second
+//    source of truth.
+//  - Captain selection is captured by Team.captainId (assignment) plus the
+//    DraftPick sequence (each captain decision, in order).
+//  - SQLite for development / small deployments. For PostgreSQL change the
+//    datasource provider and regenerate migrations (schema is portable;
+//    String-typed enums are validated with Zod at the API boundary because
+//    SQLite has no native enums).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  passwordHash String
+  name         String
+  role         String   @default("VIEWER") // ADMIN | SCORER | PLAYER | VIEWER
+  playerId     String?  @unique
+  player       Player?  @relation(fields: [playerId], references: [id])
+  createdAt    DateTime @default(now())
+
+  balls              BallDelivery[]    @relation("ScorerBalls")
+  auditLogs          AuditLog[]
+  selectionsDecided  SeriesSelection[] @relation("SelectionDecidedBy")
+  scoredMatches      Match[]           @relation("MatchScorer")
+}
+
+model Player {
+  id           String    @id @default(uuid())
+  firstName    String
+  lastName     String
+  nickname     String?
+  battingStyle String? // RIGHT_HAND | LEFT_HAND
+  bowlingStyle String? // e.g. RIGHT_ARM_MEDIUM, LEG_SPIN...
+  photoUrl     String?
+  bio          String?
+  isActive     Boolean   @default(true)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  user            User?
+  registrations   Registration[]
+  availabilities  Availability[]
+  selections      SeriesSelection[]
+  teamMemberships TeamMember[]
+  captainedTeams  Team[]            @relation("TeamCaptain")
+  draftPicks      DraftPick[]
+}
+
+model League {
+  id          String   @id @default(uuid())
+  name        String   @unique
+  description String?
+  // JSON: default match rules (oversPerInnings, playersPerSide, squadSize,
+  // gamesPerSeries, lastManStands, lbwWarningsBeforeOut...)
+  rulesJson   String   @default("{}")
+  createdAt   DateTime @default(now())
+
+  seasons          Season[]
+  rankingSnapshots RankingSnapshot[]
+}
+
+model Season {
+  id         String    @id @default(uuid())
+  leagueId   String
+  league     League    @relation(fields: [leagueId], references: [id])
+  name       String
+  year       Int
+  startDate  DateTime?
+  endDate    DateTime?
+  // JSON overrides of league rules for this season
+  rulesJson  String    @default("{}")
+  isArchived Boolean   @default(false)
+  createdAt  DateTime  @default(now())
+
+  registrations Registration[]
+  series        Series[]
+
+  @@unique([leagueId, name])
+  @@index([leagueId, year])
+}
+
+model Registration {
+  id           String   @id @default(uuid())
+  seasonId     String
+  season       Season   @relation(fields: [seasonId], references: [id])
+  playerId     String
+  player       Player   @relation(fields: [playerId], references: [id])
+  registeredAt DateTime @default(now())
+
+  @@unique([seasonId, playerId])
+}
+
+model Series {
+  id        String    @id @default(uuid())
+  seasonId  String
+  season    Season    @relation(fields: [seasonId], references: [id])
+  number    Int
+  name      String
+  startDate DateTime?
+  // SCHEDULED | AVAILABILITY | SELECTION | DRAFT | IN_PROGRESS | COMPLETED
+  status    String    @default("SCHEDULED")
+  createdAt DateTime  @default(now())
+
+  availabilities Availability[]
+  selections     SeriesSelection[]
+  teams          Team[]
+  draftPicks     DraftPick[]
+  matches        Match[]
+
+  @@unique([seasonId, number])
+}
+
+model Availability {
+  id          String   @id @default(uuid())
+  seriesId    String
+  series      Series   @relation(fields: [seriesId], references: [id])
+  playerId    String
+  player      Player   @relation(fields: [playerId], references: [id])
+  status      String // AVAILABLE | UNAVAILABLE | MAYBE
+  note        String?
+  submittedAt DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([seriesId, playerId])
+}
+
+// Full record of every selection decision: who was available, who was picked,
+// who was passed over and why (rotation fairness audit).
+model SeriesSelection {
+  id          String   @id @default(uuid())
+  seriesId    String
+  series      Series   @relation(fields: [seriesId], references: [id])
+  playerId    String
+  player      Player   @relation(fields: [playerId], references: [id])
+  selected    Boolean
+  reason      String?
+  // Fairness inputs frozen at decision time (JSON: matchesThisSeason,
+  // missedLastSeries, availabilityStatus, suggestedRank)
+  contextJson String   @default("{}")
+  decidedById String?
+  decidedBy   User?    @relation("SelectionDecidedBy", fields: [decidedById], references: [id])
+  decidedAt   DateTime @default(now())
+
+  @@unique([seriesId, playerId])
+}
+
+model Team {
+  id        String  @id @default(uuid())
+  seriesId  String
+  series    Series  @relation(fields: [seriesId], references: [id])
+  name      String
+  captainId String
+  captain   Player  @relation("TeamCaptain", fields: [captainId], references: [id])
+
+  members         TeamMember[]
+  draftPicks      DraftPick[]
+  inningsBatting  Innings[]    @relation("BattingTeam")
+  inningsBowling  Innings[]    @relation("BowlingTeam")
+  matchesAsA      Match[]      @relation("TeamA")
+  matchesAsB      Match[]      @relation("TeamB")
+  matchesWon      Match[]      @relation("WinnerTeam")
+  tossesWon       Match[]      @relation("TossWinner")
+}
+
+model TeamMember {
+  id       String @id @default(uuid())
+  teamId   String
+  team     Team   @relation(fields: [teamId], references: [id])
+  playerId String
+  player   Player @relation(fields: [playerId], references: [id])
+
+  @@unique([teamId, playerId])
+}
+
+// One row per captain decision during the draft, in sequence.
+model DraftPick {
+  id         String   @id @default(uuid())
+  seriesId   String
+  series     Series   @relation(fields: [seriesId], references: [id])
+  teamId     String
+  team       Team     @relation(fields: [teamId], references: [id])
+  playerId   String
+  player     Player   @relation(fields: [playerId], references: [id])
+  pickNumber Int
+  // true when the pick followed the suggested draft order, false on override
+  suggested  Boolean  @default(false)
+  createdAt  DateTime @default(now())
+
+  @@unique([seriesId, pickNumber])
+  @@unique([seriesId, playerId])
+}
+
+model Match {
+  id                    String    @id @default(uuid())
+  seriesId              String
+  series                Series    @relation(fields: [seriesId], references: [id])
+  number                Int // 1..3 within the series
+  status                String    @default("SCHEDULED") // SCHEDULED | LIVE | COMPLETED | ABANDONED
+  oversPerInnings       Int       @default(6)
+  playersPerSide        Int       @default(6)
+  lastManStands         Boolean   @default(false)
+  battingPowerplayOver  Int?
+  bowlingPowerplayOver  Int?
+  teamAId               String
+  teamA                 Team      @relation("TeamA", fields: [teamAId], references: [id])
+  teamBId               String
+  teamB                 Team      @relation("TeamB", fields: [teamBId], references: [id])
+  tossWinnerTeamId      String?
+  tossWinner            Team?     @relation("TossWinner", fields: [tossWinnerTeamId], references: [id])
+  tossDecision          String? // BAT | BOWL
+  scorerId              String?
+  scorer                User?     @relation("MatchScorer", fields: [scorerId], references: [id])
+  resultType            String? // WIN | TIE | NO_RESULT
+  winnerTeamId          String?
+  winnerTeam            Team?     @relation("WinnerTeam", fields: [winnerTeamId], references: [id])
+  resultSummary         String?
+  scheduledAt           DateTime?
+  completedAt           DateTime?
+  createdAt             DateTime  @default(now())
+
+  innings Innings[]
+
+  @@unique([seriesId, number])
+}
+
+model Innings {
+  id            String  @id @default(uuid())
+  matchId       String
+  match         Match   @relation(fields: [matchId], references: [id])
+  number        Int // 1 | 2
+  battingTeamId String
+  battingTeam   Team    @relation("BattingTeam", fields: [battingTeamId], references: [id])
+  bowlingTeamId String
+  bowlingTeam   Team    @relation("BowlingTeam", fields: [bowlingTeamId], references: [id])
+  target        Int?
+
+  balls BallDelivery[]
+
+  @@unique([matchId, number])
+}
+
+// APPEND-ONLY ball-by-ball event store. See header comment.
+model BallDelivery {
+  id              String   @id // client-generated UUID → idempotent offline sync
+  inningsId       String
+  innings         Innings  @relation(fields: [inningsId], references: [id])
+  sequence        Int
+  revision        Int      @default(0)
+  voided          Boolean  @default(false)
+  strikerId       String
+  nonStrikerId    String
+  bowlerId        String
+  batterRuns      Int      @default(0)
+  extraType       String? // WIDE | NO_BALL | BYE | LEG_BYE
+  extraRuns       Int      @default(0)
+  strikeRotated   Boolean  @default(false)
+  // JSON WicketInfo: { dismissalType, dismissedPlayerId, fielderId?, description? }
+  wicketJson      String?
+  lbwWarning      Boolean  @default(false)
+  scorerId        String
+  scorer          User     @relation("ScorerBalls", fields: [scorerId], references: [id])
+  clientCreatedAt DateTime
+  receivedAt      DateTime @default(now())
+
+  @@unique([inningsId, sequence, revision])
+  @@index([inningsId, sequence])
+}
+
+model RankingConfigRecord {
+  id         String   @id @default(uuid())
+  name       String   @unique
+  configJson String
+  isActive   Boolean  @default(false)
+  updatedAt  DateTime @updatedAt
+}
+
+model RankingSnapshot {
+  id         String   @id @default(uuid())
+  scope      String // MATCH | SERIES | SEASON | CAREER
+  scopeId    String // matchId / seriesId / seasonId / 'career'
+  leagueId   String?
+  league     League?  @relation(fields: [leagueId], references: [id])
+  configName String
+  dataJson   String // PlayerRanking[]
+  computedAt DateTime @default(now())
+
+  @@index([scope, scopeId])
+}
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  userId     String?
+  user       User?    @relation(fields: [userId], references: [id])
+  action     String // e.g. BALL_APPENDED, BALL_VOIDED, SELECTION_DECIDED...
+  entity     String
+  entityId   String
+  detailJson String   @default("{}")
+  createdAt  DateTime @default(now())
+
+  @@index([entity, entityId])
+}
