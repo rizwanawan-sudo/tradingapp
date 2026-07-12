@@ -6,7 +6,47 @@
  */
 import type { BallEvent } from '@cricket/shared';
 import { api } from './api.js';
-import { db, type MatchBundle, type OutboxOp } from './db.js';
+import { db, type BundleBall, type MatchBundle, type OutboxOp } from './db.js';
+
+/**
+ * Merge synced events into the cached match bundle. Without this, an event
+ * that leaves the outbox vanishes from the local view until the next full
+ * refresh — and the next ball would reuse its sequence number, producing a
+ * spurious server conflict. Must run BEFORE the outbox rows are deleted.
+ */
+async function mergeIntoCache(matchId: string, inningsId: string, events: BallEvent[]) {
+  const cached = await db.matchCache.get(matchId);
+  if (!cached) return;
+  const innings = cached.bundle.innings.find((i) => i.id === inningsId);
+  if (!innings) return;
+  const known = new Set(innings.balls.map((b) => b.id));
+  for (const e of events) {
+    if (known.has(e.id)) continue;
+    const ball: BundleBall = {
+      id: e.id,
+      inningsId: e.inningsId,
+      sequence: e.sequence,
+      revision: e.revision,
+      voided: e.voided,
+      strikerId: e.strikerId,
+      nonStrikerId: e.nonStrikerId,
+      bowlerId: e.bowlerId,
+      batterRuns: e.batterRuns,
+      wallRuns: e.wallRuns,
+      ranRuns: e.ranRuns,
+      extraType: e.extraType,
+      extraRuns: e.extraRuns,
+      strikeRotated: e.strikeRotated,
+      wicketJson: e.wicket ? JSON.stringify(e.wicket) : null,
+      legWarning: e.legWarning,
+      legType: e.legType,
+      scorerId: e.scorerId,
+      clientCreatedAt: e.createdAt,
+    };
+    innings.balls.push(ball);
+  }
+  await db.matchCache.put(cached);
+}
 
 export interface SyncResult {
   pushed: number;
@@ -67,6 +107,15 @@ export async function syncOutbox(): Promise<SyncResult> {
           });
           const settled = new Set([...response.accepted, ...response.skipped]);
           const conflictById = new Map(response.conflicts.map((c) => [c.id, c.reason]));
+          // Merge into the cached bundle FIRST so the local view never loses
+          // an event between outbox removal and the next server refresh.
+          await mergeIntoCache(
+            op.matchId,
+            op.inningsId!,
+            batch
+              .map((b) => b.payload as BallEvent)
+              .filter((e) => settled.has(e.id)),
+          );
           for (const b of batch) {
             const event = b.payload as BallEvent;
             if (settled.has(event.id)) {
