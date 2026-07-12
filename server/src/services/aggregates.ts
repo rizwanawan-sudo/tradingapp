@@ -34,7 +34,7 @@ function emptyAggregate(playerId: string): PlayerAggregate {
     wins: 0,
     losses: 0,
     ties: 0,
-    lbwWarnings: 0,
+    legWarnings: 0,
   };
 }
 
@@ -80,7 +80,7 @@ export async function buildAggregates(scope: AggregateScope): Promise<PlayerAggr
         a.ballsFaced += batter.ballsFaced;
         a.fours += batter.fours;
         a.sixes += batter.sixes;
-        a.lbwWarnings += batter.lbwWarnings;
+        a.legWarnings += batter.legWarnings;
         if (batter.ballsFaced > 0 || batter.out) a.inningsScores.push(batter.runs);
         if (batter.out) a.dismissals += 1;
         else if (batter.ballsFaced > 0) a.notOuts += 1;

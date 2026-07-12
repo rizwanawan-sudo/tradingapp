@@ -52,11 +52,14 @@ export interface BundleBall {
   nonStrikerId: string;
   bowlerId: string;
   batterRuns: number;
+  wallRuns: number;
+  ranRuns: number;
   extraType: string | null;
   extraRuns: number;
   strikeRotated: boolean;
   wicketJson: string | null;
-  lbwWarning: boolean;
+  legWarning: boolean;
+  legType: string | null;
   scorerId: string;
   clientCreatedAt: string;
 }
@@ -112,11 +115,14 @@ export function bundleBallToEvent(b: BundleBall): BallEvent {
     nonStrikerId: b.nonStrikerId,
     bowlerId: b.bowlerId,
     batterRuns: b.batterRuns,
+    wallRuns: b.wallRuns,
+    ranRuns: b.ranRuns,
     extraType: (b.extraType as BallEvent['extraType']) ?? null,
     extraRuns: b.extraRuns,
     strikeRotated: b.strikeRotated,
     wicket: b.wicketJson ? JSON.parse(b.wicketJson) : null,
-    lbwWarning: b.lbwWarning,
+    legWarning: b.legWarning,
+    legType: (b.legType as BallEvent['legType']) ?? null,
     scorerId: b.scorerId,
     createdAt: b.clientCreatedAt,
   };

@@ -231,11 +231,14 @@ describe('cricket league API', () => {
       nonStrikerId: A()[1],
       bowlerId: B()[0],
       batterRuns: 0,
+      wallRuns: 0,
+      ranRuns: 0,
       extraType: null,
       extraRuns: 0,
       strikeRotated: false,
       wicket: null,
-      lbwWarning: false,
+      legWarning: false,
+      legType: null,
       createdAt: new Date().toISOString(),
       ...overrides,
     };
@@ -246,7 +249,7 @@ describe('cricket league API', () => {
       makeEvent(1, { batterRuns: 4 }),
       makeEvent(2, { batterRuns: 1, strikeRotated: false }), // single, keep strike
       makeEvent(3, { extraType: 'WIDE', extraRuns: 1 }),
-      makeEvent(4, { lbwWarning: true }), // first LBW: "Leg", warning only
+      makeEvent(4, { legWarning: true, legType: 'LBW' }), // first leg: warning only
       makeEvent(5, {
         wicket: { dismissalType: 'LBW', dismissedPlayerId: A()[0] }, // second LBW: out
       }),
@@ -271,7 +274,7 @@ describe('cricket league API', () => {
     expect(inn.oversDisplay).toBe('1.0');
     expect(inn.extras.wides).toBe(1);
     const opener = inn.batters.find((b: { playerId: string }) => b.playerId === A()[0]);
-    expect(opener.lbwWarnings).toBe(1);
+    expect(opener.legWarnings).toBe(1);
     expect(opener.out.dismissalType).toBe('LBW');
     // Manual strike kept after the single on ball 2 (still the opener facing).
     expect(state.body.innings[0].state.overs[0].isBattingPowerplay).toBe(false);
@@ -288,11 +291,14 @@ describe('cricket league API', () => {
       nonStrikerId: b.nonStrikerId,
       bowlerId: b.bowlerId,
       batterRuns: b.batterRuns,
+      wallRuns: b.wallRuns,
+      ranRuns: b.ranRuns,
       extraType: b.extraType,
       extraRuns: b.extraRuns,
       strikeRotated: b.strikeRotated,
       wicket: null,
-      lbwWarning: b.lbwWarning,
+      legWarning: b.legWarning,
+      legType: b.legType,
       createdAt: b.clientCreatedAt.toISOString(),
     }));
     const retry = await request(app)

@@ -77,13 +77,16 @@ exportsRouter.get(
           nameOf.get(d.nonStrikerId) ?? d.nonStrikerId,
           nameOf.get(d.bowlerId) ?? d.bowlerId,
           d.batterRuns,
+          d.wallRuns,
+          d.ranRuns,
           d.extraType,
           d.extraRuns,
           d.isLegal ? 1 : 0,
           d.strikeRotated ? 1 : 0,
           d.wicket?.dismissalType ?? null,
           d.wicket ? (nameOf.get(d.wicket.dismissedPlayerId) ?? d.wicket.dismissedPlayerId) : null,
-          d.lbwWarning ? 1 : 0,
+          d.legWarning ? 1 : 0,
+          d.legType,
           d.createdAt,
         ]);
       }
@@ -91,8 +94,8 @@ exportsRouter.get(
     const csv = toCsv(
       [
         'Innings', 'Over', 'Ball', 'Striker', 'NonStriker', 'Bowler', 'BatterRuns',
-        'ExtraType', 'ExtraRuns', 'Legal', 'StrikeRotated', 'Dismissal', 'PlayerOut',
-        'LbwWarning', 'Timestamp',
+        'WallRuns', 'RanRuns', 'ExtraType', 'ExtraRuns', 'Legal', 'StrikeRotated',
+        'Dismissal', 'PlayerOut', 'LegWarning', 'LegType', 'Timestamp',
       ],
       rows,
     );

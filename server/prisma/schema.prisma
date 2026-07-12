@@ -213,7 +213,8 @@ model Match {
   status                String    @default("SCHEDULED") // SCHEDULED | LIVE | COMPLETED | ABANDONED
   oversPerInnings       Int       @default(6)
   playersPerSide        Int       @default(6)
-  lastManStands         Boolean   @default(false)
+  // League rule: the last batter carries on alone and keeps strike.
+  lastManStands         Boolean   @default(true)
   battingPowerplayOver  Int?
   bowlingPowerplayOver  Int?
   teamAId               String
@@ -266,12 +267,19 @@ model BallDelivery {
   nonStrikerId    String
   bowlerId        String
   batterRuns      Int      @default(0)
+  // Score-type breakdown: wall hits (fixed 1 or 2 runs, no crossing) vs runs
+  // physically run (odd = batters crossed). batterRuns is the total.
+  wallRuns        Int      @default(0)
+  ranRuns         Int      @default(0)
   extraType       String? // WIDE | NO_BALL | BYE | LEG_BYE
   extraRuns       Int      @default(0)
   strikeRotated   Boolean  @default(false)
   // JSON WicketInfo: { dismissalType, dismissedPlayerId, fielderId?, description? }
   wicketJson      String?
-  lbwWarning      Boolean  @default(false)
+  // Leg warnings: LBW appeals and roof hits pool together (first = warning,
+  // second = out). legType records the source; roof legs may carry runs.
+  legWarning      Boolean  @default(false)
+  legType         String? // LBW | ROOF
   scorerId        String
   scorer          User     @relation("ScorerBalls", fields: [scorerId], references: [id])
   clientCreatedAt DateTime

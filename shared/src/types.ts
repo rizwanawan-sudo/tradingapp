@@ -16,16 +16,25 @@ export type DismissalType =
   | 'CAUGHT'
   | 'RUN_OUT'
   | 'LBW'
+  | 'ROOF'
   | 'STUMPED'
   | 'HIT_WICKET'
   | 'RETIRED'
   | 'OTHER';
+
+/**
+ * Source of a "leg" against the batter. LBW appeals and roof hits both count
+ * as legs; they pool into a single warning count (first leg = warning,
+ * second leg of either kind = out).
+ */
+export type LegType = 'LBW' | 'ROOF';
 
 /** Dismissals credited to the bowler in bowling figures. */
 export const BOWLER_CREDITED_DISMISSALS: ReadonlySet<DismissalType> = new Set([
   'BOWLED',
   'CAUGHT',
   'LBW',
+  'ROOF',
   'STUMPED',
   'HIT_WICKET',
 ]);
@@ -63,8 +72,17 @@ export interface BallEvent {
   nonStrikerId: string;
   bowlerId: string;
 
-  /** Runs scored off the bat (0 for byes/leg-byes/wides). */
+  /** Total runs scored off the bat (0 for byes/leg-byes/wides). */
   batterRuns: number;
+  /**
+   * How the bat runs were scored, for analytics and strike inference:
+   * wall hits award fixed runs (1-run wall or 2-run wall) with NO change of
+   * ends; `ranRuns` are runs physically run between the wickets (odd = the
+   * batters crossed). Boundaries (4/6) leave both at 0.
+   * batterRuns = wall value + ranRuns for wall/run scores.
+   */
+  wallRuns: number;
+  ranRuns: number;
   extraType: ExtraType | null;
   /**
    * Total extra runs conceded on the delivery, including automatic
@@ -74,22 +92,26 @@ export interface BallEvent {
   extraRuns: number;
 
   /**
-   * Explicit scorer decision: did the batters cross / swap ends as a result
-   * of this delivery? Strike is NEVER rotated automatically on runs — this
-   * league requires the scorer to choose ("1 run keep strike" vs
-   * "1 run rotate strike"). End-of-over rotation IS automatic and applied
-   * by the engine on top of this flag.
+   * Did the batters cross ends on this delivery? The UI infers this from the
+   * score type (wall runs never cross; an odd number of ran runs crosses —
+   * see buildBatScore) and the scorer can override it via a correction. The
+   * stored value is authoritative for replay. End-of-over rotation is
+   * applied by the engine on top of this flag, and BOTH are suppressed while
+   * the last man stands.
    */
   strikeRotated: boolean;
 
   wicket: WicketInfo | null;
 
   /**
-   * League LBW rule: the first LBW against a batter is a warning ("Leg"),
-   * not a dismissal. This flag records that warning event. The second LBW
-   * is recorded as a normal wicket with dismissalType 'LBW'.
+   * League leg rule: the first leg against a batter — an LBW appeal or a
+   * roof hit — is a warning, not a dismissal. This flag records the warning
+   * and `legType` records the source. A roof leg may also carry awarded
+   * runs (batterRuns/wallRuns = 2). The second leg of either kind is
+   * recorded as a normal wicket (dismissalType 'LBW' or 'ROOF').
    */
-  lbwWarning: boolean;
+  legWarning: boolean;
+  legType: LegType | null;
 
   scorerId: string;
   /** ISO timestamp captured on the scoring device (works offline). */
@@ -116,7 +138,12 @@ export function deliveryRuns(e: Pick<BallEvent, 'batterRuns' | 'extraRuns'>): nu
 export interface InningsConfig {
   oversPerInnings: number;      // league default: 6
   playersPerSide: number;       // league default: 6
-  /** If false (default) the innings closes when playersPerSide - 1 wickets fall. */
+  /**
+   * League default TRUE: once playersPerSide - 1 wickets fall, the last
+   * batter carries on alone and keeps strike no matter what (no rotation on
+   * runs or at the end of an over) until all out / overs / target. When
+   * false the innings closes at playersPerSide - 1 wickets.
+   */
   lastManStands: boolean;
   /** 1-based over designated as the batting powerplay, if any. */
   battingPowerplayOver?: number | null;
@@ -133,7 +160,8 @@ export interface BatterState {
   fours: number;
   sixes: number;
   strikeRate: number | null;
-  lbwWarnings: number;
+  /** Legs recorded against the batter (LBW appeals + roof hits combined). */
+  legWarnings: number;
   out: WicketInfo | null;
   /** Order in which the batter first appeared at the crease. */
   battingOrder: number;
@@ -256,7 +284,7 @@ export interface PlayerAggregate {
   wins: number;
   losses: number;
   ties: number;
-  lbwWarnings: number;
+  legWarnings: number;
 }
 
 export interface CategoryScore {

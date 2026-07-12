@@ -16,7 +16,7 @@ const matchSchema = z.object({
   teamBId: z.string().uuid(),
   oversPerInnings: z.number().int().min(1).max(50).default(6),
   playersPerSide: z.number().int().min(2).max(11).default(6),
-  lastManStands: z.boolean().default(false),
+  lastManStands: z.boolean().default(true),
   battingPowerplayOver: z.number().int().positive().nullish(),
   bowlingPowerplayOver: z.number().int().positive().nullish(),
   scorerId: z.string().uuid().nullish(),

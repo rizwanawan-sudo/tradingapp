@@ -1,13 +1,18 @@
+import { buildBatScore, type BatScore } from '@cricket/shared';
+
 /**
- * One-handed scoring pad. Exactly the quick actions the league needs:
- * runs (with the manual keep/rotate strike choice on singles), extras,
- * wicket flow, LBW warning ("Leg"), and undo.
+ * One-handed scoring pad for wall cricket. The scorer records the TYPE of
+ * score and the app infers strike itself: wall hits (1 or 2 runs) keep
+ * strike, an odd number of ran runs crosses, boundaries keep, end of over
+ * rotates (all suppressed while the last man stands). "Wall + runs…" opens
+ * the combination sheet (e.g. 1 wall + 1 run = 2 runs, batters cross).
  */
 export type PadAction =
-  | { kind: 'runs'; runs: number; rotate: boolean }
+  | { kind: 'bat'; score: BatScore }
+  | { kind: 'runs' } // open wall/ran combination sheet
   | { kind: 'extra'; extra: 'WIDE' | 'NO_BALL' | 'BYE' | 'LEG_BYE' }
   | { kind: 'wicket' }
-  | { kind: 'leg' }
+  | { kind: 'leg' } // LBW / roof leg flow
   | { kind: 'undo' };
 
 export function ScorePad({
@@ -17,26 +22,33 @@ export function ScorePad({
   onAction: (a: PadAction) => void;
   disabled: boolean;
 }) {
-  const run = (runs: number, rotate: boolean) => () => onAction({ kind: 'runs', runs, rotate });
+  const bat = (input: Parameters<typeof buildBatScore>[0]) => () =>
+    onAction({ kind: 'bat', score: buildBatScore(input) });
   return (
     <div className="scorepad">
-      <button className="pad-run" disabled={disabled} onClick={run(0, false)}>
+      <button className="pad-run" disabled={disabled} onClick={bat({ wall: 0, ran: 0 })}>
         0
       </button>
-      <button className="pad-run" disabled={disabled} onClick={run(2, false)}>
-        2
+      <button className="pad-run" disabled={disabled} onClick={bat({ wall: 1, ran: 0 })}>
+        1 Wall
       </button>
-      <button className="pad-run" disabled={disabled} onClick={run(3, true)}>
-        3
+      <button className="pad-run" disabled={disabled} onClick={bat({ wall: 2, ran: 0 })}>
+        2 Wall
       </button>
-      <button className="pad-run boundary" disabled={disabled} onClick={run(4, false)}>
+      <button className="pad-run" disabled={disabled} onClick={() => onAction({ kind: 'runs' })}>
+        Wall+run…
+      </button>
+      <button className="pad-run" disabled={disabled} onClick={bat({ wall: 0, ran: 1 })}>
+        1 run ⇄
+      </button>
+      <button className="pad-run" disabled={disabled} onClick={bat({ wall: 0, ran: 2 })}>
+        2 runs
+      </button>
+      <button className="pad-run boundary" disabled={disabled} onClick={bat({ wall: 0, ran: 0, boundary: 4 })}>
         4
       </button>
-      <button className="pad-run span2" disabled={disabled} onClick={run(1, false)}>
-        1 · keep strike
-      </button>
-      <button className="pad-run span2" disabled={disabled} onClick={run(1, true)}>
-        1 · rotate ⇄
+      <button className="pad-run boundary" disabled={disabled} onClick={bat({ wall: 0, ran: 0, boundary: 6 })}>
+        6
       </button>
       <button className="pad-extra" disabled={disabled} onClick={() => onAction({ kind: 'extra', extra: 'WIDE' })}>
         Wide
@@ -50,11 +62,8 @@ export function ScorePad({
       <button className="pad-extra" disabled={disabled} onClick={() => onAction({ kind: 'extra', extra: 'LEG_BYE' })}>
         Leg bye
       </button>
-      <button className="pad-run boundary" disabled={disabled} onClick={run(6, false)}>
-        6
-      </button>
-      <button className="pad-leg" disabled={disabled} onClick={() => onAction({ kind: 'leg' })}>
-        Leg (LBW)
+      <button className="pad-leg span2" disabled={disabled} onClick={() => onAction({ kind: 'leg' })}>
+        Leg / Roof ⚠
       </button>
       <button className="pad-wicket" disabled={disabled} onClick={() => onAction({ kind: 'wicket' })}>
         Wicket

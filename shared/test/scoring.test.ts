@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
   bowlerEligibilityForNextOver,
+  buildBatScore,
   computeInningsState,
+  extrasRotation,
   nextSequence,
   resolveEffectiveEvents,
   validateNextBowler,
 } from '../src/scoring.js';
-import type { BallEvent, InningsConfig, WicketInfo } from '../src/types.js';
+import type { BallEvent, InningsConfig, LegType, WicketInfo } from '../src/types.js';
 
 const CONFIG: InningsConfig = {
   oversPerInnings: 6,
@@ -28,11 +30,14 @@ interface BallSpec {
   nonStriker?: string;
   bowler?: string;
   runs?: number;
+  wall?: number;
+  ran?: number;
   extraType?: BallEvent['extraType'];
   extraRuns?: number;
   rotate?: boolean;
   wicket?: WicketInfo | null;
-  lbwWarning?: boolean;
+  legWarning?: boolean;
+  legType?: LegType | null;
   sequence?: number;
   revision?: number;
   voided?: boolean;
@@ -49,11 +54,14 @@ function ball(events: BallEvent[], spec: BallSpec = {}): BallEvent {
     nonStrikerId: spec.nonStriker ?? 'A2',
     bowlerId: spec.bowler ?? 'B1',
     batterRuns: spec.runs ?? 0,
+    wallRuns: spec.wall ?? 0,
+    ranRuns: spec.ran ?? 0,
     extraType: spec.extraType ?? null,
     extraRuns: spec.extraRuns ?? 0,
     strikeRotated: spec.rotate ?? false,
     wicket: spec.wicket ?? null,
-    lbwWarning: spec.lbwWarning ?? false,
+    legWarning: spec.legWarning ?? false,
+    legType: spec.legType ?? null,
     scorerId: 'scorer1',
     createdAt: new Date(2026, 0, 1, 10, 0, idCounter).toISOString(),
   };
@@ -141,29 +149,157 @@ describe('extras', () => {
   });
 });
 
-describe('two-strike LBW rule', () => {
+describe('two-strike leg rule (LBW appeals and roof hits pool together)', () => {
   it('records the first LBW as a warning, not a wicket', () => {
     const events: BallEvent[] = [];
-    ball(events, { lbwWarning: true });
+    ball(events, { legWarning: true, legType: 'LBW' });
     const state = computeInningsState(events, CONFIG);
     expect(state.wickets).toBe(0);
-    expect(state.batters.find((b) => b.playerId === 'A1')!.lbwWarnings).toBe(1);
+    expect(state.batters.find((b) => b.playerId === 'A1')!.legWarnings).toBe(1);
     expect(state.batters.find((b) => b.playerId === 'A1')!.out).toBeNull();
   });
 
   it('dismisses on the second LBW and credits the bowler', () => {
     const events: BallEvent[] = [];
-    ball(events, { lbwWarning: true });
+    ball(events, { legWarning: true, legType: 'LBW' });
     ball(events, {
       wicket: { dismissalType: 'LBW', dismissedPlayerId: 'A1' },
     });
     const state = computeInningsState(events, CONFIG);
     expect(state.wickets).toBe(1);
     const a1 = state.batters.find((b) => b.playerId === 'A1')!;
-    expect(a1.lbwWarnings).toBe(1);
+    expect(a1.legWarnings).toBe(1);
     expect(a1.out?.dismissalType).toBe('LBW');
     expect(state.bowlers[0].wickets).toBe(1);
     expect(state.strikerId).toBeNull(); // new batter required
+  });
+
+  it('records a roof leg with 2 runs awarded alongside the warning', () => {
+    const events: BallEvent[] = [];
+    ball(events, { legWarning: true, legType: 'ROOF', runs: 2, wall: 2 });
+    const state = computeInningsState(events, CONFIG);
+    expect(state.wickets).toBe(0);
+    expect(state.totalRuns).toBe(2);
+    const a1 = state.batters.find((b) => b.playerId === 'A1')!;
+    expect(a1.legWarnings).toBe(1);
+    expect(a1.runs).toBe(2);
+    expect(state.strikerId).toBe('A1'); // wall runs never rotate strike
+  });
+
+  it('an LBW warning followed by a roof hit is out (legs pool across types)', () => {
+    const events: BallEvent[] = [];
+    ball(events, { legWarning: true, legType: 'LBW' });
+    ball(events, {
+      wicket: { dismissalType: 'ROOF', dismissedPlayerId: 'A1' },
+    });
+    const state = computeInningsState(events, CONFIG);
+    expect(state.wickets).toBe(1);
+    expect(state.batters.find((b) => b.playerId === 'A1')!.out?.dismissalType).toBe('ROOF');
+    expect(state.bowlers[0].wickets).toBe(1); // roof outs credit the bowler like LBW
+  });
+});
+
+describe('wall scoring & automatic strike inference', () => {
+  it('composes score types with the league crossing rules', () => {
+    // 1 wall = keep strike
+    expect(buildBatScore({ wall: 1, ran: 0 })).toEqual({
+      batterRuns: 1, wallRuns: 1, ranRuns: 0, strikeRotated: false,
+    });
+    // 2 wall = keep strike
+    expect(buildBatScore({ wall: 2, ran: 0 })).toEqual({
+      batterRuns: 2, wallRuns: 2, ranRuns: 0, strikeRotated: false,
+    });
+    // 1 wall + 1 run = batters crossed
+    expect(buildBatScore({ wall: 1, ran: 1 })).toEqual({
+      batterRuns: 2, wallRuns: 1, ranRuns: 1, strikeRotated: true,
+    });
+    // 2 ran = crossed twice = keep; 3 ran = crossed
+    expect(buildBatScore({ wall: 0, ran: 2 }).strikeRotated).toBe(false);
+    expect(buildBatScore({ wall: 0, ran: 3 }).strikeRotated).toBe(true);
+    // 2 wall + 1 ran = 3 runs WITH a change of ends
+    const wallAndRun = buildBatScore({ wall: 2, ran: 1 });
+    expect(wallAndRun.batterRuns).toBe(3);
+    expect(wallAndRun.strikeRotated).toBe(true);
+    // boundaries never cross
+    expect(buildBatScore({ wall: 0, ran: 0, boundary: 4 })).toEqual({
+      batterRuns: 4, wallRuns: 0, ranRuns: 0, strikeRotated: false,
+    });
+    // extras crossing follows the same parity rule
+    expect(extrasRotation(1)).toBe(true);
+    expect(extrasRotation(2)).toBe(false);
+  });
+
+  it('replays wall scores through the engine with the inferred rotation', () => {
+    const events: BallEvent[] = [];
+    const oneWall = buildBatScore({ wall: 1, ran: 0 });
+    ball(events, { runs: oneWall.batterRuns, wall: 1, rotate: oneWall.strikeRotated });
+    const wallPlusRun = buildBatScore({ wall: 1, ran: 1 });
+    ball(events, { runs: wallPlusRun.batterRuns, wall: 1, ran: 1, rotate: wallPlusRun.strikeRotated });
+    const state = computeInningsState(events, CONFIG);
+    expect(state.totalRuns).toBe(3);
+    expect(state.strikerId).toBe('A2'); // kept after 1-wall, crossed on wall+run
+  });
+});
+
+describe('last man stands', () => {
+  /** Five wickets down, A6 is the last man, on strike, mid-over. */
+  function lastManScenario(): BallEvent[] {
+    const events: BallEvent[] = [];
+    const order = ['A1', 'A2', 'A3', 'A4', 'A5'];
+    for (let i = 0; i < 5; i++) {
+      ball(events, {
+        striker: order[i],
+        nonStriker: 'A6',
+        wicket: { dismissalType: 'BOWLED', dismissedPlayerId: order[i] },
+      });
+    }
+    return events;
+  }
+  const LEAGUE = { ...CONFIG, lastManStands: true };
+
+  it('puts the survivor on strike when the 5th wicket falls', () => {
+    const state = computeInningsState(lastManScenario(), LEAGUE);
+    expect(state.inningsComplete).toBe(false);
+    expect(state.strikerId).toBe('A6');
+    expect(state.nonStrikerId).toBeNull();
+  });
+
+  it('keeps the last man on strike through odd runs AND the end of the over', () => {
+    const events = lastManScenario();
+    // 6th legal ball of the over: a single that would normally cross AND
+    // trigger the end-of-over swap — the last man keeps strike through both.
+    ball(events, { striker: 'A6', nonStriker: 'A6', runs: 1, ran: 1, rotate: true });
+    const state = computeInningsState(events, LEAGUE);
+    expect(state.oversDisplay).toBe('1.0');
+    expect(state.overComplete).toBe(true);
+    expect(state.strikerId).toBe('A6');
+    expect(state.nonStrikerId).toBeNull();
+    // and he keeps facing in the next over too
+    ball(events, { striker: 'A6', nonStriker: 'A6', bowler: 'B2', runs: 3, ran: 3, rotate: true });
+    const next = computeInningsState(events, LEAGUE);
+    expect(next.strikerId).toBe('A6');
+    expect(next.totalRuns).toBe(4);
+  });
+
+  it('ends the innings only when the last man is out', () => {
+    const events = lastManScenario();
+    ball(events, {
+      striker: 'A6',
+      nonStriker: 'A6',
+      wicket: { dismissalType: 'BOWLED', dismissedPlayerId: 'A6' },
+    });
+    const state = computeInningsState(events, LEAGUE);
+    expect(state.wickets).toBe(6);
+    expect(state.inningsComplete).toBe(true);
+    expect(state.completionReason).toBe('ALL_OUT');
+  });
+
+  it('does not double-count a solo batter in the batting card', () => {
+    const events = lastManScenario();
+    ball(events, { striker: 'A6', nonStriker: 'A6', runs: 2, wall: 2 });
+    const state = computeInningsState(events, LEAGUE);
+    expect(state.batters.filter((b) => b.playerId === 'A6')).toHaveLength(1);
+    expect(state.batters.find((b) => b.playerId === 'A6')!.runs).toBe(2);
   });
 });
 

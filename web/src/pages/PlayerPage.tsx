@@ -19,7 +19,7 @@ interface Aggregate {
   wins: number;
   losses: number;
   ties: number;
-  lbwWarnings: number;
+  legWarnings: number;
 }
 interface Profile {
   player: {
@@ -68,8 +68,8 @@ function StatBlock({ title, stats }: { title: string; stats: Aggregate }) {
               <td>
                 {stats.fours} / {stats.sixes}
               </td>
-              <th>LBW warnings</th>
-              <td>{stats.lbwWarnings}</td>
+              <th>Leg warnings</th>
+              <td>{stats.legWarnings}</td>
             </tr>
             <tr>
               <th>Wickets</th>

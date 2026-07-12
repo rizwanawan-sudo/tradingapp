@@ -2,7 +2,9 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import {
   bowlerEligibilityForNextOver,
+  buildBatScore,
   computeInningsState,
+  extrasRotation,
   latestRevisionFor,
   nextSequence,
   type BallEvent,
@@ -25,9 +27,10 @@ import { Sheet } from '../components/Sheet.js';
 
 type SheetState =
   | { type: 'none' }
+  | { type: 'runs' } // wall + ran combinations
   | { type: 'extra'; extra: 'WIDE' | 'NO_BALL' | 'BYE' | 'LEG_BYE' }
   | { type: 'wicket' }
-  | { type: 'leg' }
+  | { type: 'leg' } // LBW appeal / roof
   | { type: 'edit'; sequence: number };
 
 const uuid = () => crypto.randomUUID();
@@ -111,16 +114,29 @@ export function MatchPage() {
   const bowlingTeam: BundleTeam | null =
     current && bundle ? (current.innings.bowlingTeamId === bundle.teamA.id ? bundle.teamA : bundle.teamB) : null;
 
+  // Last-man phase: 5 wickets down, the survivor bats alone and keeps strike.
+  const lastManIn =
+    !!current &&
+    !!bundle &&
+    bundle.lastManStands &&
+    current.state.wickets >= bundle.playersPerSide - 1;
   const strikerId = current?.state.strikerId ?? pendingStriker;
-  const nonStrikerId = current?.state.nonStrikerId ?? pendingNonStriker;
+  const nonStrikerId = lastManIn ? null : (current?.state.nonStrikerId ?? pendingNonStriker);
   const bowlerId = current?.state.overComplete ? pendingBowler : (current?.state.currentBowlerId ?? pendingBowler);
-  const needBatters = !!current && !current.state.inningsComplete && (!strikerId || !nonStrikerId);
+  const needBatters =
+    !!current && !current.state.inningsComplete && (!strikerId || (!nonStrikerId && !lastManIn));
   const needBowler = !!current && !current.state.inningsComplete && !needBatters && !bowlerId;
-  const readyToScore = !!current && !current.state.inningsComplete && !!strikerId && !!nonStrikerId && !!bowlerId;
+  const readyToScore =
+    !!current &&
+    !current.state.inningsComplete &&
+    !!strikerId &&
+    (!!nonStrikerId || lastManIn) &&
+    !!bowlerId;
 
   // ---- Actions --------------------------------------------------------------
   async function appendEvent(partial: Partial<BallEvent>) {
-    if (!current || !strikerId || !nonStrikerId || !bowlerId || !user) return;
+    if (!current || !strikerId || !bowlerId || !user) return;
+    if (!nonStrikerId && !lastManIn) return;
     const event: BallEvent = {
       id: uuid(),
       inningsId: current.innings.id,
@@ -128,14 +144,18 @@ export function MatchPage() {
       revision: 0,
       voided: false,
       strikerId,
-      nonStrikerId,
+      // Solo batter: the event carries the striker at both ends.
+      nonStrikerId: nonStrikerId ?? strikerId,
       bowlerId,
       batterRuns: 0,
+      wallRuns: 0,
+      ranRuns: 0,
       extraType: null,
       extraRuns: 0,
       strikeRotated: false,
       wicket: null,
-      lbwWarning: false,
+      legWarning: false,
+      legType: null,
       scorerId: user.id,
       createdAt: new Date().toISOString(),
       ...partial,
@@ -212,8 +232,10 @@ export function MatchPage() {
   function onPad(action: PadAction) {
     if (action.kind === 'undo') return void undoLast();
     if (!readyToScore) return;
-    if (action.kind === 'runs') {
-      void appendEvent({ batterRuns: action.runs, strikeRotated: action.rotate });
+    if (action.kind === 'bat') {
+      void appendEvent({ ...action.score });
+    } else if (action.kind === 'runs') {
+      setSheet({ type: 'runs' });
     } else if (action.kind === 'extra') {
       setSheet({ type: 'extra', extra: action.extra });
     } else if (action.kind === 'wicket') {
@@ -374,7 +396,7 @@ export function MatchPage() {
             <div className={`batter-chip ${strikerId ? 'on-strike' : ''}`}>
               <div className="name">
                 {strikerId ? nameOf(strikerId) : '—'} ★
-                {strikerId && (current.state.batters.find((b) => b.playerId === strikerId)?.lbwWarnings ?? 0) > 0 && (
+                {strikerId && (current.state.batters.find((b) => b.playerId === strikerId)?.legWarnings ?? 0) > 0 && (
                   <span className="warn-dot">LEG⚠</span>
                 )}
               </div>
@@ -384,11 +406,20 @@ export function MatchPage() {
               </span>
             </div>
             <div className="batter-chip">
-              <div className="name">{nonStrikerId ? nameOf(nonStrikerId) : '—'}</div>
-              <span className="muted">
-                {current.state.batters.find((b) => b.playerId === nonStrikerId)?.runs ?? 0} (
-                {current.state.batters.find((b) => b.playerId === nonStrikerId)?.ballsFaced ?? 0})
-              </span>
+              {lastManIn ? (
+                <>
+                  <div className="name">🧍 Last man stands</div>
+                  <span className="muted">keeps strike — no rotation</span>
+                </>
+              ) : (
+                <>
+                  <div className="name">{nonStrikerId ? nameOf(nonStrikerId) : '—'}</div>
+                  <span className="muted">
+                    {current.state.batters.find((b) => b.playerId === nonStrikerId)?.runs ?? 0} (
+                    {current.state.batters.find((b) => b.playerId === nonStrikerId)?.ballsFaced ?? 0})
+                  </span>
+                </>
+              )}
             </div>
           </div>
 
@@ -480,8 +511,9 @@ export function MatchPage() {
                 </span>
                 <span className="muted">
                   {d.wicket ? `W ${d.wicket.dismissalType}` : `${d.runsTotal} run${d.runsTotal === 1 ? '' : 's'}`}
+                  {d.wallRuns > 0 ? ` (${d.wallRuns}-wall${d.ranRuns ? ` +${d.ranRuns} ran` : ''})` : d.ranRuns > 0 ? ' (ran)' : ''}
                   {d.extraType ? ` (${d.extraType.toLowerCase().replaceAll('_', ' ')})` : ''}
-                  {d.lbwWarning ? ' ⚠leg' : ''}
+                  {d.legWarning ? ` ⚠${d.legType === 'ROOF' ? 'roof' : 'leg'}` : ''}
                 </span>
               </div>
             ))}
@@ -511,24 +543,59 @@ export function MatchPage() {
           }}
         />
       )}
+      {sheet.type === 'runs' && current && (
+        <RunsSheet
+          onClose={() => setSheet({ type: 'none' })}
+          onSubmit={(score) => {
+            setSheet({ type: 'none' });
+            void appendEvent({ ...score });
+          }}
+        />
+      )}
       {sheet.type === 'leg' && current && strikerId && (
-        <Sheet title={`LBW appeal — ${nameOf(strikerId)}`} onClose={() => setSheet({ type: 'none' })}>
+        <Sheet title={`Leg — ${nameOf(strikerId)}`} onClose={() => setSheet({ type: 'none' })}>
           <p className="muted">
-            League rule: first LBW is a warning (“Leg”), second is out.{' '}
-            {`${nameOf(strikerId)} has ${current.state.batters.find((b) => b.playerId === strikerId)?.lbwWarnings ?? 0} warning(s).`}
+            LBW appeals and roof hits both count as legs: the first is a warning, the second (of
+            either kind) is out. A roof leg can also award 2 runs.{' '}
+            <strong>
+              {`${nameOf(strikerId)} has ${current.state.batters.find((b) => b.playerId === strikerId)?.legWarnings ?? 0} leg(s).`}
+            </strong>
           </p>
           <div className="choice-grid">
             <button
               className="pad-leg full"
               onClick={() => {
                 setSheet({ type: 'none' });
-                void appendEvent({ lbwWarning: true });
+                void appendEvent({ legWarning: true, legType: 'LBW' });
               }}
             >
-              ⚠ Record Leg warning (not out)
+              ⚠ LBW leg (warning, not out)
             </button>
             <button
-              className="pad-wicket full btn-danger"
+              className="pad-leg"
+              onClick={() => {
+                setSheet({ type: 'none' });
+                void appendEvent({ legWarning: true, legType: 'ROOF' });
+              }}
+            >
+              ⚠ Roof leg (no runs)
+            </button>
+            <button
+              className="pad-leg"
+              onClick={() => {
+                setSheet({ type: 'none' });
+                void appendEvent({
+                  legWarning: true,
+                  legType: 'ROOF',
+                  batterRuns: 2,
+                  wallRuns: 2,
+                });
+              }}
+            >
+              ⚠ Roof leg + 2 runs
+            </button>
+            <button
+              className="pad-wicket btn-danger"
               onClick={() => {
                 setSheet({ type: 'none' });
                 void appendEvent({
@@ -536,7 +603,18 @@ export function MatchPage() {
                 });
               }}
             >
-              OUT — LBW (second offence)
+              OUT — LBW (second leg)
+            </button>
+            <button
+              className="pad-wicket btn-danger"
+              onClick={() => {
+                setSheet({ type: 'none' });
+                void appendEvent({
+                  wicket: { dismissalType: 'ROOF', dismissedPlayerId: strikerId },
+                });
+              }}
+            >
+              OUT — Roof (second leg)
             </button>
           </div>
         </Sheet>
@@ -656,40 +734,90 @@ function ExtraSheet({
   onClose: () => void;
   onSubmit: (payload: Partial<BallEvent>) => void;
 }) {
-  const [rotate, setRotate] = useState(false);
   const label =
     extra === 'WIDE' ? 'Wide' : extra === 'NO_BALL' ? 'No ball' : extra === 'BYE' ? 'Byes' : 'Leg byes';
   const options = extra === 'WIDE' ? [0, 1, 2, 4] : extra === 'NO_BALL' ? [0, 1, 2, 4, 6] : [1, 2, 3, 4];
+  // Strike is inferred: an odd number of runs actually RUN means the batters
+  // crossed. Boundaries (4 off a no-ball, 4 wides to the fence) don't cross.
+  const crossed = (n: number, isBoundary: boolean) => !isBoundary && extrasRotation(n);
   return (
     <Sheet title={label} onClose={onClose}>
       <p className="muted">
         {extra === 'WIDE' && '+1 penalty automatically; pick any extra runs completed. Not a legal ball.'}
         {extra === 'NO_BALL' && '+1 penalty automatically; pick runs scored off the bat. Not a legal ball; batter faces it.'}
         {(extra === 'BYE' || extra === 'LEG_BYE') && 'Legal ball; runs go to extras, not the batter.'}
+        {' '}Strike changes automatically when an odd number of runs are run.
       </p>
-      <div className="row">
-        <span>Batters crossed (rotate strike)?</span>
-        <button className={`btn-small ${rotate ? '' : 'btn-ghost'}`} onClick={() => setRotate(!rotate)}>
-          {rotate ? '⇄ Yes' : 'No'}
-        </button>
-      </div>
       <div className="choice-grid">
-        {options.map((n) => (
-          <button
-            key={n}
-            onClick={() =>
-              onSubmit(
-                extra === 'NO_BALL'
-                  ? { extraType: extra, extraRuns: 1, batterRuns: n, strikeRotated: rotate }
-                  : extra === 'WIDE'
-                    ? { extraType: extra, extraRuns: 1 + n, strikeRotated: rotate }
-                    : { extraType: extra, extraRuns: n, strikeRotated: rotate },
-              )
-            }
-          >
-            {extra === 'NO_BALL' ? `${n} off the bat` : `+${n} run${n === 1 ? '' : 's'}`}
+        {options.map((n) => {
+          const isBoundary = n >= 4;
+          const rotate = crossed(n, isBoundary);
+          return (
+            <button
+              key={n}
+              onClick={() =>
+                onSubmit(
+                  extra === 'NO_BALL'
+                    ? {
+                        extraType: extra,
+                        extraRuns: 1,
+                        batterRuns: n,
+                        ranRuns: isBoundary ? 0 : n,
+                        strikeRotated: rotate,
+                      }
+                    : extra === 'WIDE'
+                      ? { extraType: extra, extraRuns: 1 + n, strikeRotated: rotate }
+                      : { extraType: extra, extraRuns: n, strikeRotated: rotate },
+                )
+              }
+            >
+              {extra === 'NO_BALL' ? `${n} off the bat` : `+${n} run${n === 1 ? '' : 's'}`}
+              {rotate ? ' ⇄' : ''}
+            </button>
+          );
+        })}
+      </div>
+    </Sheet>
+  );
+}
+
+function RunsSheet({
+  onClose,
+  onSubmit,
+}: {
+  onClose: () => void;
+  onSubmit: (score: ReturnType<typeof buildBatScore>) => void;
+}) {
+  const [wall, setWall] = useState<0 | 1 | 2>(0);
+  const [ran, setRan] = useState(0);
+  const score = buildBatScore({ wall, ran });
+  return (
+    <Sheet title="Wall + runs" onClose={onClose}>
+      <p className="muted">
+        Pick the wall value and any runs actually run. Strike is inferred: wall runs never change
+        ends; an odd number of ran runs means the batters crossed.
+      </p>
+      <label>Wall</label>
+      <div className="choice-grid">
+        {([0, 1, 2] as const).map((w) => (
+          <button key={w} className={wall === w ? '' : 'btn-ghost'} onClick={() => setWall(w)}>
+            {w === 0 ? 'No wall' : `${w}-run wall`}
           </button>
         ))}
+      </div>
+      <label>Runs run</label>
+      <div className="choice-grid">
+        {[0, 1, 2, 3].map((n) => (
+          <button key={n} className={ran === n ? '' : 'btn-ghost'} onClick={() => setRan(n)}>
+            {n}
+          </button>
+        ))}
+      </div>
+      <div className="actions">
+        <button disabled={score.batterRuns === 0} onClick={() => onSubmit(score)}>
+          Score {score.batterRuns} run{score.batterRuns === 1 ? '' : 's'}
+          {score.strikeRotated ? ' — batters cross ⇄' : ' — keep strike'}
+        </button>
       </div>
     </Sheet>
   );
@@ -715,7 +843,7 @@ function WicketSheet({
   const [fielder, setFielder] = useState<string | null>(null);
   const [runs, setRuns] = useState(0);
   const needsFielder = type === 'CAUGHT' || type === 'RUN_OUT' || type === 'STUMPED';
-  const types: DismissalType[] = ['BOWLED', 'CAUGHT', 'RUN_OUT', 'LBW', 'STUMPED', 'HIT_WICKET', 'RETIRED', 'OTHER'];
+  const types: DismissalType[] = ['BOWLED', 'CAUGHT', 'RUN_OUT', 'LBW', 'ROOF', 'STUMPED', 'HIT_WICKET', 'RETIRED', 'OTHER'];
   return (
     <Sheet title="Wicket!" onClose={onClose}>
       {!type ? (
@@ -774,6 +902,8 @@ function WicketSheet({
               onClick={() =>
                 onSubmit({
                   batterRuns: type === 'RUN_OUT' ? runs : 0,
+                  ranRuns: type === 'RUN_OUT' ? runs : 0,
+                  strikeRotated: type === 'RUN_OUT' ? extrasRotation(runs) : false,
                   wicket: {
                     dismissalType: type,
                     dismissedPlayerId: type === 'RUN_OUT' ? who : strikerId,
@@ -814,10 +944,25 @@ function EditSheet({
         {latest.extraType ? ` (${latest.extraType.toLowerCase()})` : ''}. Corrections append a new
         revision — the original stays in the audit trail.
       </p>
-      <label>Change runs off the bat</label>
+      <label>Change runs off the bat (as ran runs; strike unchanged — toggle below)</label>
       <div className="choice-grid">
         {[0, 1, 2, 3, 4, 6].map((n) => (
-          <button key={n} className="btn-ghost" onClick={() => onEdit(sequence, { batterRuns: n, extraType: null, extraRuns: 0, wicket: null, lbwWarning: false })}>
+          <button
+            key={n}
+            className="btn-ghost"
+            onClick={() =>
+              onEdit(sequence, {
+                batterRuns: n,
+                wallRuns: 0,
+                ranRuns: n >= 4 ? 0 : n,
+                extraType: null,
+                extraRuns: 0,
+                wicket: null,
+                legWarning: false,
+                legType: null,
+              })
+            }
+          >
             {n}
           </button>
         ))}

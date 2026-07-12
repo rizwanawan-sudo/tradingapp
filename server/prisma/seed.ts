@@ -69,9 +69,10 @@ async function main() {
         playersPerSide: 6,
         squadSize: 12,
         gamesPerSeries: 3,
-        lastManStands: false,
-        lbwWarningsBeforeOut: 1,
-        strikeRotationManual: true,
+        lastManStands: true,
+        legWarningsBeforeOut: 1, // LBW appeals and roof hits pool together
+        wallScoring: { oneRunWall: true, twoRunWall: true, roofRunsWithLeg: 2 },
+        strikeInference: 'BY_SCORE_TYPE', // walls keep strike; odd ran runs cross
       }),
     },
   });

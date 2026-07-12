@@ -24,7 +24,7 @@ export function Scorecard({
               <tr key={b.playerId}>
                 <td>
                   {nameOf(b.playerId)}
-                  {b.lbwWarnings > 0 && <span className="warn-dot"> ⚠{b.lbwWarnings}</span>}
+                  {b.legWarnings > 0 && <span className="warn-dot"> ⚠{b.legWarnings} leg</span>}
                 </td>
                 <td>
                   {b.out

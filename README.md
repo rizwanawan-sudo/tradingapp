@@ -40,10 +40,23 @@ and sync hours later.
 ## League rules implemented
 
 - 6-a-side, 6 overs, 3 games per weekly series (all configurable per match/season).
-- **Manual strike rotation**: singles never rotate strike automatically — the
-  scorer chooses “1 · keep strike” or “1 · rotate ⇄”. End-of-over swap is automatic.
-- **Two-strike LBW**: first LBW is a recorded “Leg” warning (not out); the
-  second dismisses the batter. Warnings show on the scoring screen and scorecard.
+- **Wall scoring with automatic strike inference**: the scorer records the
+  TYPE of score — a 1-run wall, a 2-run wall, runs actually run, or a
+  combination — and the app infers the change of ends itself. Wall runs never
+  change strike; an odd number of ran runs means the batters crossed; even
+  ran runs (e.g. 2) keep strike; boundaries keep strike. So *1 wall* = keep,
+  *2 wall* = keep, *1 wall + 1 run* = cross, *2 wall + 1 run* = 3 runs with a
+  cross. End-of-over rotation is automatic. Every ball stores the
+  wall/ran breakdown for analytics, and any ball's strike can be corrected
+  afterwards. The same parity rule drives extras (byes, leg-byes, wide runs).
+- **Two-strike leg rule (LBW + roof pooled)**: an LBW appeal or a roof hit
+  both count as a “leg”. The first leg against a batter is a warning; the
+  second leg of *either* kind is out (recorded as LBW or ROOF, bowler
+  credited). A roof leg can also award 2 runs alongside the warning. Leg
+  counts show on the scoring screen and scorecard.
+- **Last man stands**: once 5 batters are out, the last batter carries on
+  alone and keeps strike no matter what — no crossing on runs and no
+  end-of-over rotation — until all out, overs run out, or the target falls.
 - **Bowling limits**: everyone bowls one over; a second over is allowed only
   as an injury replacement and only as the final over; no consecutive overs.
   Enforced in the bowler picker, offline included.

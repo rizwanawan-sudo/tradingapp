@@ -88,7 +88,7 @@ export function computeInningsState(rawEvents: BallEvent[], config: InningsConfi
         fours: 0,
         sixes: 0,
         strikeRate: null,
-        lbwWarnings: 0,
+        legWarnings: 0,
         out: null,
         battingOrder: ++battingOrderCounter,
       };
@@ -125,11 +125,13 @@ export function computeInningsState(rawEvents: BallEvent[], config: InningsConfi
     const overNumber = Math.floor(legalBalls / 6) + 1;
     const runsTotal = deliveryRuns(e);
 
-    // Track batting order for both ends as they appear.
+    // Track batting order for both ends as they appear. During the last-man
+    // phase events carry the same id at both ends (solo batter).
+    const solo = e.nonStrikerId === e.strikerId;
     const striker = ensureBatter(e.strikerId);
-    ensureBatter(e.nonStrikerId);
+    if (!solo) ensureBatter(e.nonStrikerId);
     strikerId = e.strikerId;
-    nonStrikerId = e.nonStrikerId;
+    nonStrikerId = solo ? null : e.nonStrikerId;
 
     const bowler = ensureBowler(e.bowlerId);
     if (!bowler.overNumbers.includes(overNumber)) bowler.overNumbers.push(overNumber);
@@ -167,7 +169,7 @@ export function computeInningsState(rawEvents: BallEvent[], config: InningsConfi
       if (e.batterRuns === 4) striker.fours += 1;
       if (e.batterRuns === 6) striker.sixes += 1;
     }
-    if (e.lbwWarning) striker.lbwWarnings += 1;
+    if (e.legWarning) striker.legWarnings += 1;
 
     // Bowler attribution: byes/leg-byes are not charged to the bowler.
     const chargedToBowler =
@@ -195,15 +197,26 @@ export function computeInningsState(rawEvents: BallEvent[], config: InningsConfi
       else if (e.wicket.dismissedPlayerId === nonStrikerId) nonStrikerId = null;
     }
 
-    // Strike rotation: explicit scorer decision first…
-    if (e.strikeRotated) {
+    // Last-man phase: the final batter keeps strike no matter what — no
+    // crossing on runs and no end-of-over rotation.
+    const lastManIn = config.lastManStands && wickets >= config.playersPerSide - 1;
+
+    // Strike rotation: the recorded crossing decision first…
+    if (e.strikeRotated && !lastManIn) {
       [strikerId, nonStrikerId] = [nonStrikerId, strikerId];
     }
     // …then automatic end-of-over swap.
     const overCompleted = legal && legalBalls % 6 === 0;
     if (overCompleted) {
       over.complete = true;
-      [strikerId, nonStrikerId] = [nonStrikerId, strikerId];
+      if (!lastManIn) [strikerId, nonStrikerId] = [nonStrikerId, strikerId];
+    }
+    // When the 5th wicket just fell, the survivor takes (and keeps) strike.
+    if (lastManIn) {
+      if (!strikerId && nonStrikerId) {
+        strikerId = nonStrikerId;
+      }
+      nonStrikerId = null;
     }
 
     deliveries.push({
@@ -283,6 +296,51 @@ export function computeInningsState(rawEvents: BallEvent[], config: InningsConfi
     currentRunRate: legalBalls > 0 ? +((totalRuns / legalBalls) * 6).toFixed(2) : null,
     deliveries,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Score types (league rules: walls + ran runs)
+// ---------------------------------------------------------------------------
+
+export interface BatScoreInput {
+  /** Wall hit value: 0 (none), 1 (1-run wall) or 2 (2-run wall). */
+  wall: 0 | 1 | 2;
+  /** Runs physically run between the wickets on top of the wall value. */
+  ran: number;
+  /** Boundary (4/6) — mutually exclusive with wall/ran. */
+  boundary?: 4 | 6 | null;
+}
+
+export interface BatScore {
+  batterRuns: number;
+  wallRuns: number;
+  ranRuns: number;
+  strikeRotated: boolean;
+}
+
+/**
+ * Compose a bat score from its type and infer the change of ends:
+ * wall runs are awarded without crossing; an odd number of ran runs means
+ * the batters crossed; boundaries never cross. So "1 wall" and "2 wall"
+ * keep strike, "1 wall + 1 run" crosses, "2 ran" keeps, "3 ran" crosses.
+ * (While the last man stands the engine ignores rotation entirely.)
+ */
+export function buildBatScore(input: BatScoreInput): BatScore {
+  if (input.boundary) {
+    return { batterRuns: input.boundary, wallRuns: 0, ranRuns: 0, strikeRotated: false };
+  }
+  const ran = Math.max(0, Math.floor(input.ran));
+  return {
+    batterRuns: input.wall + ran,
+    wallRuns: input.wall,
+    ranRuns: ran,
+    strikeRotated: ran % 2 === 1,
+  };
+}
+
+/** Crossing inference for extras (byes, leg-byes, wide runs actually run). */
+export function extrasRotation(ranRuns: number): boolean {
+  return ranRuns % 2 === 1;
 }
 
 // ---------------------------------------------------------------------------
