@@ -79,6 +79,8 @@ leaguesRouter.get(
         league: true,
         registrations: { include: { player: true } },
         series: { orderBy: { number: 'asc' }, include: { matches: true } },
+        legacyStats: { include: { player: true } },
+        legacyMatches: { orderBy: { playedAt: 'asc' } },
       },
     });
     if (!season) throw notFound('Season');

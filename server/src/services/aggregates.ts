@@ -54,6 +54,21 @@ async function matchIdsForScope(scope: AggregateScope): Promise<string[]> {
   return matches.map((m) => m.id);
 }
 
+/**
+ * Legacy seasons (imported from the pre-app spreadsheets) have no ball
+ * events — their aggregate rows merge directly into the totals so career
+ * statistics and rankings span the club's whole history.
+ */
+async function legacyStatsForScope(scope: AggregateScope) {
+  if (scope.matchIds || scope.seriesId) return []; // legacy data has no per-match/series grain
+  const where = scope.seasonId
+    ? { seasonId: scope.seasonId }
+    : scope.leagueId
+      ? { season: { leagueId: scope.leagueId } }
+      : {};
+  return prisma.legacySeasonStat.findMany({ where });
+}
+
 export async function buildAggregates(scope: AggregateScope): Promise<PlayerAggregate[]> {
   const matchIds = await matchIdsForScope(scope);
   const aggregates = new Map<string, PlayerAggregate>();
@@ -115,6 +130,28 @@ export async function buildAggregates(scope: AggregateScope): Promise<PlayerAggr
         else a.losses += 1;
       }
     }
+  }
+
+  for (const legacy of await legacyStatsForScope(scope)) {
+    const a = get(legacy.playerId);
+    a.matches += legacy.matches;
+    a.runs += legacy.runs;
+    a.ballsFaced += legacy.ballsFaced ?? 0;
+    a.dismissals += legacy.dismissals ?? 0;
+    a.fours += legacy.fours ?? 0;
+    a.sixes += legacy.sixes ?? 0;
+    a.ballsBowled += legacy.ballsBowled ?? 0;
+    a.runsConceded += legacy.runsConceded ?? 0;
+    a.wickets += legacy.wickets;
+    a.maidens += legacy.maidens ?? 0;
+    a.catches += legacy.catches ?? 0;
+    a.runOuts += legacy.runOuts ?? 0;
+    a.stumpings += legacy.stumpings ?? 0;
+    a.wins += legacy.wins ?? 0;
+    a.losses += legacy.losses ?? 0;
+    a.ties += legacy.ties ?? 0;
+    // Per-innings scores are unknown for legacy seasons, so they simply
+    // don't contribute to the consistency metric.
   }
 
   return [...aggregates.values()];

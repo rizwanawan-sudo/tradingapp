@@ -388,3 +388,54 @@ describe('cricket league API', () => {
     expect(csv.text.split('\n').length).toBeGreaterThan(7);
   });
 });
+
+describe('legacy spreadsheet history', () => {
+  it('merges imported legacy season stats into career aggregates and rankings', async () => {
+    const { buildAggregates } = await import('../src/services/aggregates.js');
+    const legacyPlayer = await prisma.player.create({
+      data: { firstName: 'Oldtimer', lastName: 'Legend', nickname: 'OG' },
+    });
+    const league = await prisma.league.findFirstOrThrow();
+    const legacySeason = await prisma.season.create({
+      data: { leagueId: league.id, name: 'Cricket Winter 19/20', year: 2019, isArchived: true },
+    });
+    await prisma.legacySeasonStat.create({
+      data: {
+        seasonId: legacySeason.id,
+        playerId: legacyPlayer.id,
+        matches: 20,
+        runs: 300,
+        ballsFaced: 250,
+        dismissals: 15,
+        wickets: 18,
+        ballsBowled: 120,
+        runsConceded: 200,
+        catches: 7,
+        wins: 12,
+        losses: 8,
+        sourceJson: '{}',
+      },
+    });
+
+    // Season scope: only the legacy numbers.
+    const seasonAggs = await buildAggregates({ seasonId: legacySeason.id });
+    const og = seasonAggs.find((a) => a.playerId === legacyPlayer.id);
+    expect(og).toBeTruthy();
+    expect(og!.runs).toBe(300);
+    expect(og!.wickets).toBe(18);
+    expect(og!.matches).toBe(20);
+
+    // Career scope: legacy history appears alongside event-derived stats.
+    const career = await buildAggregates({});
+    expect(career.find((a) => a.playerId === legacyPlayer.id)!.runs).toBe(300);
+    const modern = career.find((a) => a.runs > 0 && a.playerId !== legacyPlayer.id);
+    expect(modern).toBeTruthy(); // both sources coexist
+
+    const rankings = await request(app)
+      .get('/api/stats/rankings')
+      .set(authed(adminToken));
+    expect(
+      rankings.body.find((r: { playerId: string }) => r.playerId === legacyPlayer.id),
+    ).toBeTruthy();
+  });
+});

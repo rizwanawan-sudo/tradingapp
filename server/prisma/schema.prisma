@@ -59,6 +59,7 @@ model Player {
   teamMemberships TeamMember[]
   captainedTeams  Team[]            @relation("TeamCaptain")
   draftPicks      DraftPick[]
+  legacyStats     LegacySeasonStat[]
 }
 
 model League {
@@ -89,9 +90,64 @@ model Season {
 
   registrations Registration[]
   series        Series[]
+  legacyStats   LegacySeasonStat[]
+  legacyMatches LegacyMatch[]
 
   @@unique([leagueId, name])
   @@index([leagueId, year])
+}
+
+// ---------------------------------------------------------------------------
+// Legacy history imported from pre-app spreadsheets ("Cricket Winter YY/YY").
+// Those seasons have no ball-by-ball events — only aggregate stats and game
+// summaries — so they are stored as explicit legacy records and MERGED into
+// career statistics/rankings by the aggregates service. The raw source row
+// is kept for audit so imports can always be re-checked against the sheet.
+// ---------------------------------------------------------------------------
+
+model LegacySeasonStat {
+  id           String  @id @default(uuid())
+  seasonId     String
+  season       Season  @relation(fields: [seasonId], references: [id])
+  playerId     String
+  player       Player  @relation(fields: [playerId], references: [id])
+  matches      Int     @default(0)
+  runs         Int     @default(0)
+  ballsFaced   Int?
+  dismissals   Int?
+  fours        Int?
+  sixes        Int?
+  ballsBowled  Int?
+  runsConceded Int?
+  wickets      Int     @default(0)
+  maidens      Int?
+  catches      Int?
+  runOuts      Int?
+  stumpings    Int?
+  wins         Int?
+  losses       Int?
+  ties         Int?
+  notes        String?
+  sourceJson   String  @default("{}")
+
+  @@unique([seasonId, playerId])
+}
+
+model LegacyMatch {
+  id          String    @id @default(uuid())
+  seasonId    String
+  season      Season    @relation(fields: [seasonId], references: [id])
+  playedAt    DateTime?
+  title       String
+  teamAName   String?
+  teamBName   String?
+  teamAScore  String?
+  teamBScore  String?
+  result      String?
+  detailsJson String    @default("{}")
+  notes       String?
+
+  @@index([seasonId])
 }
 
 model Registration {
