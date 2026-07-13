@@ -53,7 +53,13 @@ export function HomePage() {
 
   return (
     <>
-      {error && <p className="error-text">{error} — cached data may still be available.</p>}
+      {error && (
+        <p className="error-text">
+          {error.includes('fetch') || error.includes('Failed')
+            ? "Can't reach the server right now — showing whatever is cached. Scoring still works offline."
+            : error}
+        </p>
+      )}
 
       {live.length > 0 && (
         <div className="card">

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { NavLink, Navigate, Route, Routes } from 'react-router-dom';
+import { NavLink, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from './auth.js';
 import { onSyncChange, pendingCount } from './sync.js';
 import { HomePage } from './pages/HomePage.js';
@@ -45,13 +45,24 @@ export function App() {
   const { user, logout } = useAuth();
   const online = useOnline();
   const pending = usePending();
+  const location = useLocation();
+  const navigate = useNavigate();
 
   if (!user) return <LoginPage />;
+
+  const atRoot = ['/', '/players', '/leaderboard'].includes(location.pathname);
 
   return (
     <div className="app">
       <header className="topbar">
-        <h1>🏏 Cricket League</h1>
+        <h1>
+          {!atRoot && (
+            <button className="back-btn" onClick={() => navigate(-1)} aria-label="Back">
+              ‹
+            </button>
+          )}
+          🏏 Cricket League
+        </h1>
         <nav className="desktop-nav">
           <NavLink to="/">Home</NavLink>
           <NavLink to="/players">Players</NavLink>

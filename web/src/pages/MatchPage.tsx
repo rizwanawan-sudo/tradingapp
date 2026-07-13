@@ -5,6 +5,7 @@ import {
   buildBatScore,
   computeInningsState,
   extrasRotation,
+  generateCommentary,
   latestRevisionFor,
   nextSequence,
   type BallEvent,
@@ -28,7 +29,7 @@ import { Sheet } from '../components/Sheet.js';
 type SheetState =
   | { type: 'none' }
   | { type: 'runs' } // wall + ran combinations
-  | { type: 'extra'; extra: 'WIDE' | 'NO_BALL' | 'BYE' | 'LEG_BYE' }
+  | { type: 'extras' } // all extras variants in one sheet
   | { type: 'wicket' }
   | { type: 'leg' } // LBW appeal / roof
   | { type: 'edit'; sequence: number };
@@ -41,7 +42,7 @@ export function MatchPage() {
   const [bundle, setBundle] = useState<MatchBundle | null>(null);
   const [outboxEvents, setOutboxEvents] = useState<BallEvent[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [tab, setTab] = useState<'live' | 'card' | 'history'>('live');
+  const [tab, setTab] = useState<'live' | 'feed' | 'card' | 'history'>('live');
   const [sheet, setSheet] = useState<SheetState>({ type: 'none' });
   // Scorer choices the event stream can't know yet:
   const [pendingStriker, setPendingStriker] = useState<string | null>(null);
@@ -234,10 +235,16 @@ export function MatchPage() {
     if (!readyToScore) return;
     if (action.kind === 'bat') {
       void appendEvent({ ...action.score });
+    } else if (action.kind === 'wide') {
+      // One tap for the everyday wide: +1, no legal ball.
+      void appendEvent({ extraType: 'WIDE', extraRuns: 1 });
+    } else if (action.kind === 'noball') {
+      // One tap for the everyday no-ball: +1 penalty, batter faced it.
+      void appendEvent({ extraType: 'NO_BALL', extraRuns: 1 });
     } else if (action.kind === 'runs') {
       setSheet({ type: 'runs' });
-    } else if (action.kind === 'extra') {
-      setSheet({ type: 'extra', extra: action.extra });
+    } else if (action.kind === 'extras') {
+      setSheet({ type: 'extras' });
     } else if (action.kind === 'wicket') {
       setSheet({ type: 'wicket' });
     } else {
@@ -364,6 +371,7 @@ export function MatchPage() {
     <>
       <div className="tabs">
         <button className={tab === 'live' ? 'active' : ''} onClick={() => setTab('live')}>Live</button>
+        <button className={tab === 'feed' ? 'active' : ''} onClick={() => setTab('feed')}>📣 Feed</button>
         <button className={tab === 'card' ? 'active' : ''} onClick={() => setTab('card')}>Scorecard</button>
         <button className={tab === 'history' ? 'active' : ''} onClick={() => setTab('history')}>Balls</button>
       </div>
@@ -384,7 +392,7 @@ export function MatchPage() {
               CRR {current.state.currentRunRate ?? '—'}
               {current.state.overs.find((o) => o.overNumber === current.state.currentOverNumber)?.isBattingPowerplay && ' · 🔋 batting powerplay'}
             </div>
-            {current.state.runsRequired != null && (
+            {current.state.runsRequired != null && current.state.runsRequired > 0 && (
               <div className="target">
                 Need {current.state.runsRequired} from {bundle.oversPerInnings * 6 - current.state.legalBalls} balls
                 {current.state.requiredRunRate != null && ` (RRR ${current.state.requiredRunRate})`}
@@ -430,7 +438,7 @@ export function MatchPage() {
                 {current.state.bowlers.find((b) => b.playerId === bowlerId)?.oversDisplay ?? '0.0'} ov ·{' '}
                 {current.state.bowlers.find((b) => b.playerId === bowlerId)?.runsConceded ?? 0} r ·{' '}
                 {current.state.bowlers.find((b) => b.playerId === bowlerId)?.wickets ?? 0} w
-                {' · '}{6 - (current.state.legalBalls % 6 === 0 && !current.state.overComplete ? 0 : current.state.legalBalls % 6)} balls left
+                {' · '}{current.state.ballsRemainingInOver} balls left
               </span>
             )}
           </div>
@@ -461,6 +469,13 @@ export function MatchPage() {
                 Innings over — {current.state.totalRuns}/{current.state.wickets}
                 <span className="muted"> ({current.state.completionReason?.toLowerCase().replaceAll('_', ' ')})</span>
               </h2>
+              {canScore && bundle.status !== 'COMPLETED' && (
+                <p>
+                  <button className="btn-small btn-ghost" onClick={undoLast}>
+                    ↩ Undo last ball (mis-hit?)
+                  </button>
+                </p>
+              )}
               {secondReady && canScore && (
                 <button onClick={startSecondInnings}>Start 2nd innings →</button>
               )}
@@ -480,6 +495,31 @@ export function MatchPage() {
               )}
             </div>
           )}
+        </>
+      )}
+
+      {tab === 'feed' && (
+        <>
+          {inningsList
+            .slice()
+            .reverse()
+            .map((i) => {
+              const teamName =
+                i.innings.battingTeamId === bundle.teamA.id ? bundle.teamA.name : bundle.teamB.name;
+              const lines = generateCommentary(i.state, nameOf, teamName).reverse();
+              return (
+                <div className="card feed" key={i.innings.id}>
+                  <h2>📣 Innings {i.innings.number} — {teamName}</h2>
+                  {lines.length === 0 && <p className="muted">First ball coming up…</p>}
+                  {lines.map((l) => (
+                    <div key={l.id} className={`feed-line feed-${l.kind}`}>
+                      {l.ball && <span className="feed-ball">{l.ball}</span>}
+                      <span className="feed-text">{l.text}</span>
+                    </div>
+                  ))}
+                </div>
+              );
+            })}
         </>
       )}
 
@@ -528,14 +568,19 @@ export function MatchPage() {
           strikerId={strikerId}
           nonStrikerId={nonStrikerId}
           onPick={(id, end) => (end === 'striker' ? setPendingStriker(id) : setPendingNonStriker(id))}
+          onUndo={current.state.deliveries.length > 0 ? undoLast : undefined}
         />
       )}
       {needBowler && canScore && current && bowlingTeam && (
-        <BowlerSheet team={bowlingTeam} state={current.state} onPick={setPendingBowler} />
+        <BowlerSheet
+          team={bowlingTeam}
+          state={current.state}
+          onPick={setPendingBowler}
+          onUndo={current.state.deliveries.length > 0 ? undoLast : undefined}
+        />
       )}
-      {sheet.type === 'extra' && current && (
-        <ExtraSheet
-          extra={sheet.extra}
+      {sheet.type === 'extras' && current && (
+        <ExtrasSheet
           onClose={() => setSheet({ type: 'none' })}
           onSubmit={(payload) => {
             setSheet({ type: 'none' });
@@ -653,12 +698,14 @@ function BatterSheet({
   strikerId,
   nonStrikerId,
   onPick,
+  onUndo,
 }: {
   team: BundleTeam;
   state: InningsState;
   strikerId: string | null;
   nonStrikerId: string | null;
   onPick: (id: string, end: 'striker' | 'nonStriker') => void;
+  onUndo?: () => void;
 }) {
   const out = new Set(state.batters.filter((b) => b.out).map((b) => b.playerId));
   const atCrease = new Set([strikerId, nonStrikerId].filter(Boolean) as string[]);
@@ -675,6 +722,13 @@ function BatterSheet({
             </button>
           ))}
         </div>
+        {onUndo && (
+          <div className="actions">
+            <button className="pad-undo" style={{ width: '100%' }} onClick={onUndo}>
+              ↩ Undo last ball instead
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -684,10 +738,12 @@ function BowlerSheet({
   team,
   state,
   onPick,
+  onUndo,
 }: {
   team: BundleTeam;
   state: InningsState;
   onPick: (id: string) => void;
+  onUndo?: () => void;
 }) {
   // League bowling rules enforced right here on the device, offline included.
   const eligibility = bowlerEligibilityForNextOver(
@@ -720,33 +776,45 @@ function BowlerSheet({
             </button>
           ))}
         </div>
+        {onUndo && (
+          <div className="actions">
+            <button className="pad-undo" style={{ width: '100%' }} onClick={onUndo}>
+              ↩ Undo last ball instead
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );
 }
 
-function ExtraSheet({
-  extra,
+function ExtrasSheet({
   onClose,
   onSubmit,
 }: {
-  extra: 'WIDE' | 'NO_BALL' | 'BYE' | 'LEG_BYE';
   onClose: () => void;
   onSubmit: (payload: Partial<BallEvent>) => void;
 }) {
-  const label =
-    extra === 'WIDE' ? 'Wide' : extra === 'NO_BALL' ? 'No ball' : extra === 'BYE' ? 'Byes' : 'Leg byes';
+  const [extra, setExtra] = useState<'WIDE' | 'NO_BALL' | 'BYE' | 'LEG_BYE'>('WIDE');
   const options = extra === 'WIDE' ? [0, 1, 2, 4] : extra === 'NO_BALL' ? [0, 1, 2, 4, 6] : [1, 2, 3, 4];
   // Strike is inferred: an odd number of runs actually RUN means the batters
   // crossed. Boundaries (4 off a no-ball, 4 wides to the fence) don't cross.
   const crossed = (n: number, isBoundary: boolean) => !isBoundary && extrasRotation(n);
+  const labels = { WIDE: 'Wide', NO_BALL: 'No ball', BYE: 'Byes', LEG_BYE: 'Leg byes' } as const;
   return (
-    <Sheet title={label} onClose={onClose}>
+    <Sheet title="Extras" onClose={onClose}>
+      <div className="tabs">
+        {(Object.keys(labels) as Array<keyof typeof labels>).map((k) => (
+          <button key={k} className={extra === k ? 'active' : ''} onClick={() => setExtra(k)}>
+            {labels[k]}
+          </button>
+        ))}
+      </div>
       <p className="muted">
         {extra === 'WIDE' && '+1 penalty automatically; pick any extra runs completed. Not a legal ball.'}
         {extra === 'NO_BALL' && '+1 penalty automatically; pick runs scored off the bat. Not a legal ball; batter faces it.'}
         {(extra === 'BYE' || extra === 'LEG_BYE') && 'Legal ball; runs go to extras, not the batter.'}
-        {' '}Strike changes automatically when an odd number of runs are run.
+        {' '}Strike changes automatically (⇄) when an odd number of runs are run.
       </p>
       <div className="choice-grid">
         {options.map((n) => {

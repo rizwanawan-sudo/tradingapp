@@ -1,18 +1,21 @@
 import { buildBatScore, type BatScore } from '@cricket/shared';
 
 /**
- * One-handed scoring pad for wall cricket. The scorer records the TYPE of
- * score and the app infers strike itself: wall hits (1 or 2 runs) keep
- * strike, an odd number of ran runs crosses, boundaries keep, end of over
- * rotates (all suppressed while the last man stands). "Wall + runs…" opens
- * the combination sheet (e.g. 1 wall + 1 run = 2 runs, batters cross).
+ * One-handed scoring pad. Common outcomes are ONE tap:
+ * dot, walls, runs, boundaries, a standard wide, a standard no-ball.
+ * Rarer variants (wide + runs, no-ball hit, byes/leg-byes) live behind a
+ * single "Extras…" sheet; wall+run combos behind "Wall+run…". Strike is
+ * inferred from the score type — walls keep, odd ran runs cross, over-end
+ * rotates, last man never rotates.
  */
 export type PadAction =
   | { kind: 'bat'; score: BatScore }
-  | { kind: 'runs' } // open wall/ran combination sheet
-  | { kind: 'extra'; extra: 'WIDE' | 'NO_BALL' | 'BYE' | 'LEG_BYE' }
+  | { kind: 'runs' } // wall + ran combination sheet
+  | { kind: 'wide' } // instant standard wide (+1)
+  | { kind: 'noball' } // instant standard no-ball (+1)
+  | { kind: 'extras' } // sheet for the rarer extras variants
   | { kind: 'wicket' }
-  | { kind: 'leg' } // LBW / roof leg flow
+  | { kind: 'leg' } // LBW appeal / roof
   | { kind: 'undo' };
 
 export function ScorePad({
@@ -24,51 +27,50 @@ export function ScorePad({
 }) {
   const bat = (input: Parameters<typeof buildBatScore>[0]) => () =>
     onAction({ kind: 'bat', score: buildBatScore(input) });
+  const act = (kind: Exclude<PadAction, { kind: 'bat' }>['kind']) => () =>
+    onAction({ kind } as PadAction);
   return (
     <div className="scorepad">
       <button className="pad-run" disabled={disabled} onClick={bat({ wall: 0, ran: 0 })}>
-        0
+        •<small>dot</small>
       </button>
       <button className="pad-run" disabled={disabled} onClick={bat({ wall: 1, ran: 0 })}>
-        1 Wall
+        1<small>wall</small>
       </button>
       <button className="pad-run" disabled={disabled} onClick={bat({ wall: 2, ran: 0 })}>
-        2 Wall
+        2<small>wall</small>
       </button>
-      <button className="pad-run" disabled={disabled} onClick={() => onAction({ kind: 'runs' })}>
-        Wall+run…
+      <button className="pad-run" disabled={disabled} onClick={act('runs')}>
+        +<small>wall+run</small>
       </button>
       <button className="pad-run" disabled={disabled} onClick={bat({ wall: 0, ran: 1 })}>
-        1 run ⇄
+        1<small>run ⇄</small>
       </button>
       <button className="pad-run" disabled={disabled} onClick={bat({ wall: 0, ran: 2 })}>
-        2 runs
+        2<small>runs</small>
       </button>
       <button className="pad-run boundary" disabled={disabled} onClick={bat({ wall: 0, ran: 0, boundary: 4 })}>
-        4
+        4<small>four</small>
       </button>
       <button className="pad-run boundary" disabled={disabled} onClick={bat({ wall: 0, ran: 0, boundary: 6 })}>
-        6
+        6<small>six</small>
       </button>
-      <button className="pad-extra" disabled={disabled} onClick={() => onAction({ kind: 'extra', extra: 'WIDE' })}>
-        Wide
+      <button className="pad-extra" disabled={disabled} onClick={act('wide')}>
+        Wd<small>wide +1</small>
       </button>
-      <button className="pad-extra" disabled={disabled} onClick={() => onAction({ kind: 'extra', extra: 'NO_BALL' })}>
-        No ball
+      <button className="pad-extra" disabled={disabled} onClick={act('noball')}>
+        Nb<small>no ball</small>
       </button>
-      <button className="pad-extra" disabled={disabled} onClick={() => onAction({ kind: 'extra', extra: 'BYE' })}>
-        Bye
+      <button className="pad-extra" disabled={disabled} onClick={act('extras')}>
+        …<small>extras</small>
       </button>
-      <button className="pad-extra" disabled={disabled} onClick={() => onAction({ kind: 'extra', extra: 'LEG_BYE' })}>
-        Leg bye
+      <button className="pad-leg" disabled={disabled} onClick={act('leg')}>
+        ⚠<small>leg/roof</small>
       </button>
-      <button className="pad-leg span2" disabled={disabled} onClick={() => onAction({ kind: 'leg' })}>
-        Leg / Roof ⚠
+      <button className="pad-wicket span2" disabled={disabled} onClick={act('wicket')}>
+        WICKET
       </button>
-      <button className="pad-wicket" disabled={disabled} onClick={() => onAction({ kind: 'wicket' })}>
-        Wicket
-      </button>
-      <button className="pad-undo" onClick={() => onAction({ kind: 'undo' })}>
+      <button className="pad-undo span2" onClick={act('undo')}>
         ↩ Undo
       </button>
     </div>

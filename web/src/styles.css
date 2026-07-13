@@ -99,8 +99,10 @@ table.stats th:first-child, table.stats td:first-child { text-align: left; }
 
 /* ---- Live scoring ---- */
 .scoreboard {
-  background: var(--green-900); color: #fff; border-radius: var(--radius);
+  background: linear-gradient(150deg, #166534 0%, var(--green-900) 60%, #0c3b20 100%);
+  color: #fff; border-radius: var(--radius);
   padding: 16px; margin-bottom: 12px;
+  box-shadow: 0 4px 18px rgba(20, 83, 45, 0.25);
 }
 .scoreboard .big { font-size: 40px; font-weight: 800; line-height: 1; }
 .scoreboard .line { display: flex; justify-content: space-between; align-items: baseline; }
@@ -117,7 +119,14 @@ table.stats th:first-child, table.stats td:first-child { text-align: left; }
 .warn-dot { color: var(--amber); font-size: 11px; font-weight: 800; }
 
 .scorepad { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
-.scorepad button { min-height: 56px; font-size: 17px; border-radius: 14px; }
+.scorepad button {
+  min-height: 58px; font-size: 19px; font-weight: 800; border-radius: 14px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 1px; line-height: 1.1; padding: 6px 4px;
+  transition: transform 0.06s ease, filter 0.06s ease;
+}
+.scorepad button small { font-size: 10px; font-weight: 600; opacity: 0.65; text-transform: uppercase; letter-spacing: 0.4px; }
+.scorepad button:active:not(:disabled) { transform: scale(0.94); filter: brightness(0.92); }
 .scorepad .span2 { grid-column: span 2; }
 .pad-run { background: #fff; color: var(--ink); border: 1px solid var(--line); }
 .pad-run.boundary { background: var(--green-100); color: var(--green-900); border-color: var(--green-700); }
@@ -140,12 +149,17 @@ table.stats th:first-child, table.stats td:first-child { text-align: left; }
 .sheet-backdrop {
   position: fixed; inset: 0; background: rgba(0, 0, 0, 0.45); z-index: 40;
   display: flex; align-items: flex-end; justify-content: center;
+  animation: fade-in 0.15s ease;
 }
 .sheet {
   background: var(--card); width: 100%; max-width: 640px;
   border-radius: 16px 16px 0 0; padding: 16px 16px calc(16px + env(safe-area-inset-bottom));
   max-height: 85dvh; overflow-y: auto;
+  animation: slide-up 0.2s cubic-bezier(0.2, 0.9, 0.3, 1);
+  box-shadow: 0 -8px 40px rgba(0, 0, 0, 0.25);
 }
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes slide-up { from { transform: translateY(40px); opacity: 0.6; } to { transform: translateY(0); opacity: 1; } }
 .sheet h2 { margin-top: 0; }
 .sheet .choice-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .sheet .choice-grid button { min-height: 52px; }
@@ -161,3 +175,33 @@ table.stats th:first-child, table.stats td:first-child { text-align: left; }
 
 .list-link { display: block; text-decoration: none; color: inherit; }
 .list-link:active { opacity: 0.7; }
+
+.back-btn {
+  background: rgba(255, 255, 255, 0.15); color: #fff; border: none;
+  min-height: 32px; min-width: 32px; padding: 0 10px 2px; margin-right: 8px;
+  border-radius: 8px; font-size: 22px; line-height: 1; vertical-align: middle;
+}
+
+/* ---- Commentary feed ---- */
+.feed-line {
+  display: flex; gap: 10px; align-items: baseline;
+  padding: 9px 10px; border-radius: 10px; margin-bottom: 6px;
+  background: #fafaf9; border-left: 3px solid var(--line);
+  font-size: 14px; line-height: 1.45;
+}
+.feed-ball {
+  font-size: 11px; font-weight: 800; color: var(--ink-soft);
+  background: #fff; border: 1px solid var(--line); border-radius: 6px;
+  padding: 2px 6px; white-space: nowrap;
+}
+.feed-wicket { background: #fef2f2; border-left-color: var(--red); }
+.feed-wicket .feed-text { font-weight: 600; }
+.feed-boundary { background: var(--green-100); border-left-color: var(--green-700); }
+.feed-leg { background: #fffbeb; border-left-color: #f59e0b; }
+.feed-extra { background: #eff6ff; border-left-color: #93c5fd; }
+.feed-over, .feed-milestone, .feed-innings {
+  background: #f5f5f4; border-left-color: var(--ink-soft);
+  font-style: italic; color: #44403c;
+}
+.feed-milestone { border-left-color: var(--green-700); font-weight: 600; font-style: normal; }
+.feed-innings { border-left-color: var(--green-900); font-weight: 700; font-style: normal; }
