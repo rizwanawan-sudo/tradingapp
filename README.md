@@ -105,6 +105,12 @@ average to 67, which matches nothing in the music and which no amount of
 further evidence pulls you out of. Small differences now refine the current
 reading; a genuinely different one has to recur before it takes over.
 
+Measured over rendered guitar at 13 tempi from 62 to 180 BPM across quarter-,
+eighth- and sixteenth-note strumming, updating continuously as the audio
+streams in: **39 of 39 within 5% of the true tempo**. Before the hypothesis
+change it was 36 of 39. `npm test` covers the same ground far more cheaply by
+driving synthetic onset envelopes directly.
+
 **Beat phase** (`analysis/beat.js`) is a phase-locked loop. Each onset near a
 grid line nudges phase and period by a small fraction of the error, weighted by
 how strong and how well-centred the onset was. The result is a grid that can be
