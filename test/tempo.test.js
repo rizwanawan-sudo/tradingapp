@@ -57,6 +57,24 @@ function detect(opts) {
   return t.update(0);
 }
 
+/**
+ * Drive the tracker the way the app does: update repeatedly as the envelope
+ * streams in, rather than once over a full window.
+ *
+ * This is the harder path and it is the one that ships. The early updates run
+ * on a part-filled buffer where the true period has too few pulses to even be
+ * considered, so they can favour something faster; what happens to those early
+ * wrong readings when the correct one arrives is the whole question.
+ */
+function detectStreaming(opts) {
+  const t = new TempoTracker(HOP);
+  for (const v of envelope(opts)) {
+    t.push(v);
+    if (t.due) t.update(t.bpm);
+  }
+  return t.bpm;
+}
+
 const TEMPI = [62, 70, 78, 88, 96, 104, 110, 120, 132, 144, 150, 160, 168, 180];
 
 for (const subdivision of [1, 2, 4]) {
@@ -121,4 +139,38 @@ test('tracks a tempo change rather than fighting it', () => {
   let bpm = first;
   for (let i = 0; i < 12; i++) bpm = t.update(bpm);
   assert.ok(Math.abs(bpm - 118) / 118 < 0.06, `expected ~118, got ${bpm.toFixed(1)}`);
+});
+
+for (const subdivision of [1, 2, 4]) {
+  const label = { 1: 'quarter', 2: 'eighth', 4: 'sixteenth' }[subdivision];
+  test(`holds the right tempo while streaming (${label}-note strumming)`, () => {
+    const wrong = [];
+    for (const bpm of TEMPI) {
+      const got = detectStreaming({ bpm, subdivision, seconds: 16 });
+      if (Math.abs(got - bpm) / bpm > 0.05) wrong.push(`${bpm}->${got.toFixed(1)}`);
+    }
+    assert.equal(wrong.length, 0, `drifted while streaming: ${wrong.join(', ')}`);
+  });
+}
+
+test('never settles between two competing readings', () => {
+  // The failure this guards against: early updates read ~83, later ones read
+  // the true 62, and averaging the two parks the tempo at 67 — a tempo that is
+  // in neither, and that no amount of further evidence pulls out of.
+  const t = new TempoTracker(HOP);
+  const env = envelope({ bpm: 62, subdivision: 4, seconds: 20 });
+  const seen = [];
+  for (const v of env) {
+    t.push(v);
+    if (t.due) { t.update(t.bpm); seen.push(t.bpm); }
+  }
+  assert.ok(seen.length > 10, 'the tracker actually ran');
+  assert.ok(Math.abs(t.bpm - 62) / 62 < 0.05, `expected ~62, got ${t.bpm.toFixed(1)}`);
+
+  // Once settled, it must stay settled rather than wandering.
+  const tail = seen.slice(-8);
+  for (const v of tail) {
+    assert.ok(Math.abs(v - 62) / 62 < 0.06,
+      `wandered off the tempo late in the take: ${v.toFixed(1)}`);
+  }
 });

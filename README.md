@@ -96,11 +96,14 @@ alternates, inventing a strong-weak pattern that halves the tempo. Both were
 real bugs, both looked like the music being ambiguous, and the tests in
 `test/tempo.test.js` exist to keep them fixed.
 
-Measured over synthesised guitar at 13 tempi from 62 to 180 BPM across
-quarter-, eighth- and sixteenth-note strumming, it lands within 5% of the true
-tempo on nearly all of the 39 combinations — the occasional miss is a
-half-time reading, not a wrong tempo. `npm test` covers the same ground more
-cheaply by driving synthetic onset envelopes directly.
+A third thing mattered as much as either: the estimate is tracked as a
+*hypothesis*, never as a running average. Early updates run on a part-filled
+buffer where the true period has too few pulses to be considered at all, so
+they favour something faster. Averaging those against the correct reading that
+arrives a second later settles on a tempo that is in neither — 62 and 83
+average to 67, which matches nothing in the music and which no amount of
+further evidence pulls you out of. Small differences now refine the current
+reading; a genuinely different one has to recur before it takes over.
 
 **Beat phase** (`analysis/beat.js`) is a phase-locked loop. Each onset near a
 grid line nudges phase and period by a small fraction of the error, weighted by

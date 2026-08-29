@@ -59,6 +59,8 @@ export class TempoTracker {
     this.confidence = 0;
     this.locked = false;
     this._sinceUpdate = 0;
+    this._altBpm = 0;      // a competing reading, waiting to prove itself
+    this._altCount = 0;
   }
 
   push(flux) {
@@ -156,16 +158,37 @@ export class TempoTracker {
     this.confidence = Math.max(0, Math.min(1,
       Math.min(1, this._quality * 1.7) * (0.45 + 0.55 * sep)));
 
+    // Track the reading as a *hypothesis*, never as a running average.
+    //
+    // Early updates run on a part-filled window where the true period has too
+    // few pulses to be considered at all, so they can favour something faster.
+    // Averaging those against the correct reading that arrives later lands on
+    // a tempo that is in neither — 62 and 83 average to 67, which matches
+    // nothing in the music and cannot be recovered from. So small differences
+    // refine the current estimate, and a genuinely different reading has to
+    // turn up repeatedly before it takes over.
+    const SAME = 0.04;   // ~2.8%, i.e. the same hypothesis being refined
     if (this.bpm === 0) {
       this.bpm = bpm;
+      this._altBpm = 0;
+      this._altCount = 0;
+    } else if (Math.abs(Math.log2(bpm / this.bpm)) < SAME) {
+      this.bpm += (bpm - this.bpm) * (0.15 + 0.3 * this.confidence);
+      this._altCount = 0;
     } else {
-      // Snap on a clear octave relationship, otherwise glide.
-      const ratio = bpm / this.bpm;
-      if (this.confidence > 0.45 && (Math.abs(ratio - 2) < 0.08 || Math.abs(ratio - 0.5) < 0.04)) {
-        this.bpm = bpm;
+      if (this._altBpm && Math.abs(Math.log2(bpm / this._altBpm)) < SAME) {
+        this._altBpm += (bpm - this._altBpm) * 0.5;
+        this._altCount++;
       } else {
-        const a = 0.12 + 0.25 * this.confidence;
-        this.bpm += (bpm - this.bpm) * a;
+        this._altBpm = bpm;
+        this._altCount = 1;
+      }
+      // Switch outright once the new reading has held up; a confident octave
+      // correction is allowed to jump sooner, since half-time is very audible.
+      const octave = Math.abs(Math.abs(Math.log2(bpm / this.bpm)) - 1) < 0.08;
+      if (this._altCount >= (octave && this.confidence > 0.45 ? 2 : 4)) {
+        this.bpm = this._altBpm;
+        this._altCount = 0;
       }
     }
     this.locked = this.confidence > 0.3;
