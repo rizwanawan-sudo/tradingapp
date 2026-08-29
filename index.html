@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#0d1117">
+<meta name="description" content="Listens to your guitar through the phone mic and plays drums behind you in real time.">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Session Drummer</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <div id="pulse" class="pulse"></div>
+    <div>
+      <h1>Session Drummer</h1>
+      <div id="status" class="status">Tap start and allow the microphone</div>
+    </div>
+  </div>
+  <div class="meter-wrap" title="Input level">
+    <div id="levelMeter" class="meter-fill"></div>
+  </div>
+</header>
+
+<main>
+  <section class="readouts">
+    <div class="stat big"><span id="bpm">—</span><label>BPM</label></div>
+    <div class="stat"><span id="chord">—</span><label>Chord</label></div>
+    <div class="stat"><span id="key">—</span><label>Key</label></div>
+    <div class="stat"><span id="barbeat">—</span><label>Bar.Beat</label></div>
+    <div class="stat"><span id="meter">4/4</span><label>Meter</label></div>
+    <div class="stat"><span id="styleOut">—</span><label>Feel</label></div>
+    <div class="stat"><span id="level">0</span><label>Intensity</label></div>
+    <div class="stat"><span id="section">—</span><label>Section</label></div>
+  </section>
+
+  <section class="card">
+    <h2>What it expects next <span class="hint">anticipation</span></h2>
+    <div class="readouts small">
+      <div class="stat"><span id="loopLen">—</span><label>Progression</label></div>
+      <div class="stat"><span id="nextChord">—</span><label>Next chord</label></div>
+      <div class="stat"><span id="changeProb">0%</span><label>Change ahead</label></div>
+    </div>
+    <div id="planNote" class="plan-note">—</div>
+  </section>
+
+  <section class="card">
+    <h2>This bar</h2>
+    <canvas id="grid" class="grid"></canvas>
+  </section>
+
+  <section class="card">
+    <h2>What it hears</h2>
+    <canvas id="trace" class="trace"></canvas>
+  </section>
+
+  <div class="actions">
+    <button id="startBtn" class="primary">Start listening</button>
+    <button id="playBtn">Drums off</button>
+    <button id="panelToggle" class="ghost">Settings</button>
+  </div>
+
+  <section id="panel" class="panel">
+    <div class="group">
+      <h3>Feel</h3>
+      <label class="row">
+        <span>Style</span>
+        <select id="styleSel"><option value="auto">Auto-detect</option></select>
+      </label>
+      <label class="row">
+        <span>Intensity</span>
+        <select id="intensitySel">
+          <option value="auto">Follow my playing</option>
+          <option value="0">0 — barely there</option>
+          <option value="0.25">1 — light</option>
+          <option value="0.5">2 — standard</option>
+          <option value="0.75">3 — driving</option>
+          <option value="1">4 — full</option>
+        </select>
+      </label>
+      <label class="row">
+        <span>Meter</span>
+        <select id="meterSel">
+          <option value="auto">Auto</option>
+          <option value="4">4/4</option>
+          <option value="3">3/4</option>
+        </select>
+      </label>
+      <label class="row range">
+        <span>Swing <b id="swingVal">auto</b></span>
+        <input id="swing" type="range" min="-0.01" max="0.5" step="0.01" value="-0.01">
+      </label>
+      <label class="row range">
+        <span>Fills <b id="fillsVal"></b></span>
+        <input id="fills" type="range" min="0" max="1" step="0.05">
+      </label>
+      <label class="row range">
+        <span>Humanize <b id="humanizeVal"></b></span>
+        <input id="humanize" type="range" min="0" max="1.5" step="0.05">
+      </label>
+      <label class="row range">
+        <span>Variation <b id="complexityVal"></b></span>
+        <input id="complexity" type="range" min="0" max="1" step="0.05">
+      </label>
+      <label class="row check">
+        <span>Ghost notes</span>
+        <input id="ghosts" type="checkbox" checked>
+      </label>
+    </div>
+
+    <div class="group">
+      <h3>Mix</h3>
+      <label class="row range"><span>Volume <b id="volumeVal"></b></span><input id="volume" type="range" min="0" max="1.5" step="0.05"></label>
+      <label class="row range"><span>Kick <b id="mixKickVal"></b></span><input id="mixKick" type="range" min="0" max="1.6" step="0.05"></label>
+      <label class="row range"><span>Snare <b id="mixSnareVal"></b></span><input id="mixSnare" type="range" min="0" max="1.6" step="0.05"></label>
+      <label class="row range"><span>Hats <b id="mixHatVal"></b></span><input id="mixHat" type="range" min="0" max="1.6" step="0.05"></label>
+      <label class="row range"><span>Toms <b id="mixTomVal"></b></span><input id="mixTom" type="range" min="0" max="1.6" step="0.05"></label>
+      <label class="row range"><span>Cymbals <b id="mixCymVal"></b></span><input id="mixCym" type="range" min="0" max="1.6" step="0.05"></label>
+      <label class="row range"><span>Room <b id="roomVal"></b></span><input id="room" type="range" min="0" max="0.5" step="0.01"></label>
+    </div>
+
+    <div class="group">
+      <h3>Listening</h3>
+      <label class="row check">
+        <span>Playing through speakers<small>Enables echo cancellation. Leave off with headphones.</small></span>
+        <input id="speakerMode" type="checkbox">
+      </label>
+      <label class="row check">
+        <span>Ignore my own drums<small>Stops the kit's own hits being heard as guitar.</small></span>
+        <input id="bleed" type="checkbox" checked>
+      </label>
+      <label class="row range">
+        <span>Onset sensitivity <b id="sensitivityVal"></b></span>
+        <input id="sensitivity" type="range" min="0.4" max="2.5" step="0.05">
+      </label>
+      <label class="row range">
+        <span>Latency trim <b id="latencyVal"></b></span>
+        <input id="latency" type="range" min="-80" max="80" step="1">
+      </label>
+      <div class="row buttons">
+        <button id="tapBtn" class="ghost">Tap tempo</button>
+        <button id="resetBtn" class="ghost">Re-listen</button>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    <p><strong>Headphones give the best results.</strong> On speakers, turn on
+    “Playing through speakers” so the app can tell your guitar apart from its
+    own drums.</p>
+  </footer>
+</main>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

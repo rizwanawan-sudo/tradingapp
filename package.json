@@ -1,0 +1,12 @@
+{
+  "name": "session-drummer",
+  "version": "1.0.0",
+  "description": "Real-time guitar listener that plays drums behind you like a session player.",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "serve": "node tools/serve.js",
+    "test": "node --test \"test/*.test.js\""
+  },
+  "license": "MIT"
+}
