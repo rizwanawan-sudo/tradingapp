@@ -252,6 +252,9 @@ els.start.addEventListener('click', async () => {
   setStatus('Requesting microphone…');
   try {
     const speakerMode = $('speakerMode').checked;
+    // Only worth suppressing our own kit when the mic can actually hear it.
+    app.onset.suppress = speakerMode;
+    $('bleed').checked = speakerMode;
     await app.start(speakerMode);
     bindSettings();
     els.start.textContent = 'Stop';
@@ -433,10 +436,13 @@ function render() {
   grid.draw(plan, beat.active ? app.scheduler.currentStep : -1, spb, app.scheduler.recent, now);
   trace.draw(st);
 
-  if (app.running && !beat.active) {
-    setStatus(app.tempo && app.tempo.confidence > 0.1 ? 'Finding the pulse…' : 'Listening — play something');
-  } else if (app.running && beat.active && els.status.textContent.startsWith('Listening')) {
-    setStatus('Locked on');
+  // Only the three automatic states are managed here; anything the user
+  // triggered (a tap, a reset, an error) is left alone until it is stale.
+  const AUTO = ['Listening — play something', 'Finding the pulse…', 'Locked on'];
+  if (app.running && AUTO.includes(els.status.textContent)) {
+    setStatus(beat.active
+      ? 'Locked on'
+      : (app.tempo && app.tempo.confidence > 0.1 ? 'Finding the pulse…' : 'Listening — play something'));
   }
 }
 requestAnimationFrame(render);

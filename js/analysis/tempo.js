@@ -61,6 +61,7 @@ export class TempoTracker {
     this._sinceUpdate = 0;
     this._altBpm = 0;      // a competing reading, waiting to prove itself
     this._altCount = 0;
+    this._heldFor = 0;     // updates the current reading has survived
   }
 
   push(flux) {
@@ -172,9 +173,11 @@ export class TempoTracker {
       this.bpm = bpm;
       this._altBpm = 0;
       this._altCount = 0;
+      this._heldFor = 0;
     } else if (Math.abs(Math.log2(bpm / this.bpm)) < SAME) {
       this.bpm += (bpm - this.bpm) * (0.15 + 0.3 * this.confidence);
       this._altCount = 0;
+      this._heldFor++;
     } else {
       if (this._altBpm && Math.abs(Math.log2(bpm / this._altBpm)) < SAME) {
         this._altBpm += (bpm - this._altBpm) * 0.5;
@@ -183,14 +186,34 @@ export class TempoTracker {
         this._altBpm = bpm;
         this._altCount = 1;
       }
-      // Switch outright once the new reading has held up; a confident octave
-      // correction is allowed to jump sooner, since half-time is very audible.
-      const octave = Math.abs(Math.abs(Math.log2(bpm / this.bpm)) - 1) < 0.08;
-      if (this._altCount >= (octave && this.confidence > 0.45 ? 2 : 4)) {
+
+      // A reading that has survived a long time should not be unseated by a
+      // few stray updates, so the bar rises with how well established the
+      // current one is.
+      //
+      // Octave-related challengers need far more convincing than the rest,
+      // for two reasons. Half- and double-time is the most common way beat
+      // tracking goes wrong. And a half-time *feel* — four bars where the
+      // player hits every other beat — is an ordinary musical event that
+      // should change the groove, not the grid: halve the tempo for it and
+      // the drums are in the wrong place when the eighths come back. Holding
+      // the pulse through it is what a session player does.
+      //
+      // An earlier version had this backwards and let a confident octave jump
+      // after two agreeing updates. One stray 50 then halved a 100 BPM
+      // reading that had held for two minutes, and the drums played along to
+      // the error for the rest of the take.
+      const octave = Math.abs(Math.abs(Math.log2(this._altBpm / this.bpm)) - 1) < 0.08;
+      const needed = octave
+        ? Math.min(32, 16 + Math.floor(this._heldFor / 10))
+        : Math.min(8, 4 + Math.floor(this._heldFor / 50));
+      if (this._altCount >= needed) {
         this.bpm = this._altBpm;
         this._altCount = 0;
+        this._heldFor = 0;
       }
     }
+
     this.locked = this.confidence > 0.3;
     return this.bpm;
   }

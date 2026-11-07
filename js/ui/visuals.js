@@ -138,6 +138,15 @@ export class TraceView {
   push(rms, flux, isOnset) {
     this.energy.push({ rms, flux, onset: isOnset });
     if (this.energy.length > this.max) this.energy.shift();
+    // Track a decaying peak so the trace scales itself. A fixed multiplier
+    // reads as a flat band on anything louder than a quiet fingerpick.
+    this.peak = Math.max(rms, (this.peak || 0) * 0.999);
+  }
+
+  /** Height of the envelope at index i, normalised to the recent peak. */
+  norm(rms) {
+    const ref = Math.max(0.01, this.peak || 0.01);
+    return Math.min(1, rms / (ref * 1.15));
   }
 
   draw(state) {
@@ -155,7 +164,7 @@ export class TraceView {
     g.moveTo(0, h);
     for (let i = 0; i < n; i++) {
       const x = i * dx;
-      const y = h - Math.min(1, this.energy[i].rms * 14) * h * 0.85;
+      const y = h - this.norm(this.energy[i].rms) * h * 0.85;
       g.lineTo(x, y);
     }
     g.lineTo((n - 1) * dx, h);
@@ -166,7 +175,7 @@ export class TraceView {
     g.beginPath();
     for (let i = 0; i < n; i++) {
       const x = i * dx;
-      const y = h - Math.min(1, this.energy[i].rms * 14) * h * 0.85;
+      const y = h - this.norm(this.energy[i].rms) * h * 0.85;
       i === 0 ? g.moveTo(x, y) : g.lineTo(x, y);
     }
     g.strokeStyle = 'rgba(140,210,255,0.75)';

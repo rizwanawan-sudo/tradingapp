@@ -183,13 +183,26 @@ which is most of what makes programmed drums sound programmed.
 
 ### Not hearing itself
 
-The phone's microphone hears the drums. Rather than trying to separate the
-signals, every scheduled hit is registered with the onset detector as a
-**mask** — we know exactly when it will sound and how loud — and flux is
-discounted in the window where our own hit dominates. Cheap, and it holds up on
-speakers where spectral subtraction wouldn't. Turning on *Playing through
-speakers* additionally enables the browser's echo cancellation, which is left
-off by default because it chews the transients onset detection depends on.
+On speakers the microphone hears the kit as well as the guitar. Every
+scheduled hit is registered with the onset detector as a **mask**, so flux is
+discounted in the window where our own hit dominates.
+
+The trap, and it cost a real bug: the drummer plays *on the beat*, which is
+exactly where the guitar's most important onsets are. Masking hard enough to
+erase a snare erases the strum underneath it, the onset envelope loses its
+beat-level accents, and the tempo tracker halves — then the drums play along
+to the error, which reinforces it. Driving the app in a browser against a
+steady 100 BPM take, the original version read 50 BPM on half the samples;
+with masking off it was right every time.
+
+So masking is off unless you say you are on speakers, it is capped at half
+depth, and it never touches the accent envelope the tempo tracker reads.
+Masking is there to stop the kit being *detected as a strum*, which is a
+question about peaks; the accent envelope is a question about how strong each
+beat is, and bleed that reaches it arrives on the beat and so reinforces the
+reading rather than fighting it. Speaker mode also enables the browser's own
+echo cancellation, which is left off otherwise because it chews the
+transients onset detection depends on.
 
 ---
 
@@ -257,6 +270,11 @@ The tests run the real DSP — `test/harness.js` stubs the AudioWorklet globals
 so the shipped worklet can be driven from Node, then renders strummed chords
 (with pick attacks, per-string offsets and decaying harmonics) and pushes them
 through the same code path as the app. Nothing about the analysis is mocked.
+
+The rendering is seeded per take, so a given test always sees the same audio.
+It was not at first, and that mattered more than it sounds: with unseeded
+randomness a borderline test passed or failed on the draw rather than on the
+code, which is how a real half-time bug sat behind a green suite.
 
 ## Licence
 

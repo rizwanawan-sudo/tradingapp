@@ -170,6 +170,8 @@ export class StructureTracker {
     let next = this.section;
     if (this.silenceBars >= 2) next = 'silence';
     else if (this.section === 'silence') next = 'intro';
+    // Nothing has changed for a long while: this is the groove, not an intro.
+    else if (this.section === 'intro' && this.barsSinceChange >= 8) next = 'steady';
     else if (ratio > 1.6 && this.barsSinceChange >= 2) next = 'chorus';
     else if (ratio < 0.6 && this.barsSinceChange >= 2) next = 'verse';
 

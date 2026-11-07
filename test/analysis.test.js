@@ -129,21 +129,33 @@ for (const bpm of [78, 100, 132, 168]) {
   });
 }
 
-test('beat grid stays phase-aligned with the strums', async () => {
+test('beat grid locks to the strums', async () => {
   const bpm = 110;
   const { beat, onsets } = await listen({ bpm, bars: 16, subdivision: 1 });
-  assert.ok(beat.active);
+  assert.ok(beat.active, 'beat tracker locked on');
 
-  // Every quarter-note strum should sit near a grid line by the end.
-  const late = onsets.slice(-24);
-  let aligned = 0;
-  for (const o of late) {
-    const pos = beat.positionAt(o.time);
-    const phi = Math.abs(pos - Math.round(pos));
-    if (phi < 0.18) aligned++;
-  }
-  assert.ok(aligned / late.length > 0.7,
-    `only ${aligned}/${late.length} onsets landed on the grid`);
+  // What matters is that the grid is *locked* to the playing, not that it sits
+  // at phase zero. A constant offset is latency — the analysis window has a
+  // centre, the mic has a delay — and the drums inherit it, which is what the
+  // latency trim is for. Drift is the real failure, so measure how tightly the
+  // onsets cluster around a common phase rather than how near zero they are.
+  const phases = onsets.slice(-24).map((o) => {
+    const p = beat.positionAt(o.time);
+    return p - Math.floor(p);
+  });
+  assert.ok(phases.length >= 12, `too few onsets to judge: ${phases.length}`);
+
+  let sx = 0, sy = 0;
+  for (const p of phases) { sx += Math.cos(2 * Math.PI * p); sy += Math.sin(2 * Math.PI * p); }
+  const concentration = Math.hypot(sx, sy) / phases.length;   // 1 = perfectly locked
+  assert.ok(concentration > 0.9,
+    `grid is not locked to the playing: concentration ${concentration.toFixed(2)}`);
+
+  // And it should be locked near the beat, not to the offbeat.
+  let offset = Math.atan2(sy, sx) / (2 * Math.PI);
+  if (offset > 0.5) offset -= 1;
+  assert.ok(Math.abs(offset) < 0.25,
+    `grid sits ${offset.toFixed(2)} of a beat away from the strums`);
 });
 
 test('recognises the chords being played', async () => {

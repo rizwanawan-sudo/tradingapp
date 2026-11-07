@@ -183,7 +183,7 @@ export class Scheduler {
 
     // Tell the onset detector what it is about to hear from us.
     if (this.onset) {
-      const decay = ev.i === 'crash' ? 0.5 : ev.i === 'kick' ? 0.14 : 0.10;
+      const decay = ev.i === 'crash' ? 0.18 : ev.i === 'kick' ? 0.07 : 0.05;
       this.onset.addMask(when, Math.min(1, loudness * 0.9), decay);
     }
 

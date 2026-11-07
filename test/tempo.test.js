@@ -174,3 +174,36 @@ test('never settles between two competing readings', () => {
       `wandered off the tempo late in the take: ${v.toFixed(1)}`);
   }
 });
+
+test('a long-held tempo rides out a passage that looks like half-time', () => {
+  // Steady eighths at 100, then four seconds where every other beat drops out
+  // — which genuinely reads as 50 — then steady again. A tracker that treats
+  // the newest reading as the truth halves here and stays halved, and the
+  // drums then play along to the error. An earlier version let an
+  // octave-related challenger win after two agreeing updates and did exactly
+  // that, on a reading that had held for over two minutes.
+  const steady = envelope({ bpm: 100, subdivision: 2, seconds: 14 });
+  const sparse = envelope({ bpm: 50, subdivision: 1, seconds: 4, downbeat: 1 });
+
+  const t = new TempoTracker(HOP);
+  const seen = [];
+  const feed = (env) => {
+    for (const v of env) {
+      t.push(v);
+      if (t.due) { t.update(t.bpm); seen.push(t.bpm); }
+    }
+  };
+  feed(steady);
+  const beforeDip = t.bpm;
+  assert.ok(Math.abs(beforeDip - 100) / 100 < 0.05,
+    `expected ~100 before the dip, got ${beforeDip.toFixed(1)}`);
+
+  feed(sparse);
+  feed(envelope({ bpm: 100, subdivision: 2, seconds: 10 }));
+
+  assert.ok(Math.abs(t.bpm - 100) / 100 < 0.05,
+    `expected ~100 after the dip, got ${t.bpm.toFixed(1)}`);
+
+  const halved = seen.filter((v) => Math.abs(v - 50) / 50 < 0.08).length;
+  assert.equal(halved, 0, `reported half-time on ${halved} of ${seen.length} updates`);
+});

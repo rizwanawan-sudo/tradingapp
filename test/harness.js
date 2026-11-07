@@ -9,6 +9,28 @@
 
 export const SR = 48000;
 
+/**
+ * Seeded PRNG.
+ *
+ * The synthesised guitar varies its decay, harmonic balance and pick phase
+ * per note, which it should — but with Math.random() every run renders
+ * different audio, so a borderline test passes or fails on the draw rather
+ * than on the code. Seeding per take makes the suite reproducible: a failure
+ * can be re-run and debugged, and a pass means something.
+ */
+let _rngState = 1;
+function rng() {
+  _rngState = (_rngState + 0x6D2B79F5) | 0;
+  let t = Math.imul(_rngState ^ (_rngState >>> 15), 1 | _rngState);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+
+/** Reset the generator so a given take always renders identically. */
+export function seed(n) {
+  _rngState = n | 0;
+}
+
 /* --- Synthetic guitar --------------------------------------------- */
 
 const NOTE = (n) => 440 * Math.pow(2, (n - 69) / 12);
@@ -35,13 +57,13 @@ export function strum(buf, at, notes, amp = 1, sr = SR) {
   notes.forEach((midi, i) => {
     const f0 = NOTE(midi);
     const s0 = start + i * Math.floor(spread / Math.max(1, notes.length - 1));
-    const decay = 0.55 + Math.random() * 0.15;
-    const phase = Math.random() * Math.PI * 2;
+    const decay = 0.55 + rng() * 0.15;
+    const phase = rng() * Math.PI * 2;
 
     for (let h = 1; h <= 6; h++) {
       const f = f0 * h;
       if (f > sr / 2 - 1000) break;
-      const ha = (amp / (h * 1.35)) * (0.9 + Math.random() * 0.2);
+      const ha = (amp / (h * 1.35)) * (0.9 + rng() * 0.2);
       const w = (2 * Math.PI * f) / sr;
       // Higher harmonics die faster on a real string; stop each one once it
       // is inaudible instead of rendering a fixed length for all of them.
@@ -57,7 +79,7 @@ export function strum(buf, at, notes, amp = 1, sr = SR) {
       const idx = s0 + n;
       if (idx >= buf.length) break;
       const env = Math.exp(-n / (0.002 * sr));
-      buf[idx] += (Math.random() * 2 - 1) * env * 0.06 * amp;
+      buf[idx] += (rng() * 2 - 1) * env * 0.06 * amp;
     }
   });
 }
@@ -67,6 +89,8 @@ export function strum(buf, at, notes, amp = 1, sr = SR) {
  * the beat, cycling through `progression` one chord per bar.
  */
 export function renderTake({ bpm = 100, bars = 24, progression = ['Am', 'F', 'C', 'G'], sr = SR, subdivision = 2 }) {
+  // Deterministic per take: same arguments, same audio, every run.
+  seed(Math.round(bpm * 1000 + bars * 17 + subdivision * 7 + progression.length));
   const beat = 60 / bpm;
   const total = Math.ceil((bars * 4 * beat + 2) * sr);
   const buf = new Float32Array(total);
@@ -86,7 +110,7 @@ export function renderTake({ bpm = 100, bars = 24, progression = ['Am', 'F', 'C'
   }
 
   // A little noise floor; silence is not realistic and hides threshold bugs.
-  for (let i = 0; i < buf.length; i++) buf[i] += (Math.random() * 2 - 1) * 0.0008;
+  for (let i = 0; i < buf.length; i++) buf[i] += (rng() * 2 - 1) * 0.0008;
   return { buf, beat, startTime: 0.5 };
 }
 

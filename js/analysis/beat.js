@@ -26,6 +26,8 @@ export class BeatTracker {
     this.chordChange = new Float32Array(8);
     this.tripleScore = 0;
     this.quadScore = 0;
+    this._meterVotes = 0;
+    this._meterCandidate = 4;
 
     this._onsets = [];          // recent onsets for cold-start alignment
     this._lastCorrection = 0;
@@ -178,7 +180,20 @@ export class BeatTracker {
     }
   }
 
-  /** Distinguish 3/4 from 4/4 by how evenly accents spread over each cycle. */
+  /**
+   * Distinguish 3/4 from 4/4 by how unevenly accents spread over each cycle.
+   *
+   * Two things make this harder than it looks. The raw peak-to-mean measure
+   * tops out at n-1, so a four-bin score and a three-bin score are not
+   * comparable until both are normalised — compared raw, the test is biased
+   * by the metre it is trying to detect. And on evenly-accented playing both
+   * scores sit near zero, where any ratio test flips on noise alone.
+   *
+   * Flipping matters: a metre change resets the step grid and renumbers bars,
+   * which throws away the loop the structure tracker had found. So 4/4 is the
+   * default, a switch needs a clear margin over an absolute floor, and it
+   * needs to keep saying so for several evaluations running.
+   */
   inferMeter() {
     const spread = (arr, n) => {
       let sum = 0;
@@ -186,10 +201,23 @@ export class BeatTracker {
       if (sum <= 0) return 0;
       let peak = 0;
       for (let i = 0; i < n; i++) peak = Math.max(peak, arr[i]);
-      return peak / (sum / n) - 1;
+      // Normalised to [0,1] so the two cycle lengths can be compared at all.
+      return (peak / (sum / n) - 1) / (n - 1);
     };
     this.quadScore = 0.7 * this.quadScore + 0.3 * spread(this.accent[0], 4);
     this.tripleScore = 0.7 * this.tripleScore + 0.3 * spread(this.accent[1], 3);
-    return this.tripleScore > this.quadScore * 1.25 ? 3 : 4;
+
+    const want = (this.tripleScore > this.quadScore * 1.6 && this.tripleScore > 0.12) ? 3 : 4;
+    if (want === this.beatsPerBar) {
+      this._meterVotes = 0;
+      return this.beatsPerBar;
+    }
+    this._meterVotes = this._meterCandidate === want ? this._meterVotes + 1 : 1;
+    this._meterCandidate = want;
+    if (this._meterVotes >= 4) {
+      this._meterVotes = 0;
+      return want;
+    }
+    return this.beatsPerBar;
   }
 }
